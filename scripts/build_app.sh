@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 swift build -c release 2>&1 | grep -v "Developer/Library/Frameworks' not found" | grep -E "error:|Compiling|Build complete" | tail -5
 swift build -c release >/dev/null 2>&1 || { echo "BUILD FAILED - app not updated"; exit 1; }
 BIN=$(swift build -c release --show-bin-path)
-APP=build/Cutgenie.app
+APP=build/app.noindex/Cutgenie.app   # ".noindex": Spotlight skips it, so only the installed Cutgenie shows up
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Cutgenie" "$APP/Contents/MacOS/Cutgenie"

@@ -86,8 +86,8 @@ has the full comparison.
 ```bash
 git clone https://github.com/<you>/cutgenie.git
 cd cutgenie
-zsh scripts/build_app.sh          # builds build/Cutgenie.app and build/cutgeniectl
-open build/Cutgenie.app
+zsh scripts/build_app.sh          # builds build/app.noindex/Cutgenie.app and build/cutgeniectl
+open build/app.noindex/Cutgenie.app
 ```
 
 `swift build -c release` alone builds the binaries; `scripts/build_app.sh` wraps them into a proper `.app` with the

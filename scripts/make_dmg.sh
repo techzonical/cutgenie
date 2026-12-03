@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")/.."
 zsh scripts/build_app.sh
-APP=build/Cutgenie.app
+APP=build/app.noindex/Cutgenie.app   # ".noindex": Spotlight skips it, so only the installed Cutgenie shows up
 VER=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
 OUT=build/Cutgenie-$VER.dmg
 STAGE=$(mktemp -d)
