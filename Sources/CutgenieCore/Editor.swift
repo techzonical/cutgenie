@@ -716,6 +716,35 @@ public final class Editor: ObservableObject {
         if project.clips.contains(where: { $0.id == id }) { liveZoom(id) { f(&$0) }; liveMotion(id) { f(&$0) } }
         commitLive()
     }
+    /// mask arguments of clip_mask / pip (px at the project's size) onto a clip's transform; with at= a keyframe
+    func maskArgs(_ c: [String: Any], _ id: String) throws {
+        let names = [("x", "mask_x"), ("y", "mask_y"), ("w", "mask_w"), ("h", "mask_h"), ("radius", "radius"), ("feather", "feather")]
+        let kind = str(c, "kind") ?? str(c, "mask")
+        let given = names.enumerated().compactMap { i, n -> (Int, Double)? in (num(c, n.1) ?? (c["cmd"] as? String == "clip_mask" ? num(c, n.0) : nil)).map { (i, $0) } }
+        if kind == nil && given.isEmpty { return }
+        if let kind, !["rect", "circle", "none"].contains(kind) { throw RenderError.message("mask kind must be rect, circle or none") }
+        let s = project.settings, u = Double(s.height) / 100, aspect = Double(s.width) / Double(max(1, s.height))
+        let at = num(c, "at"), ease = str(c, "ease")
+        liveUpper([id]) { x in
+            if kind == "none" { x.maskKind = nil; x.mask = nil; x.keys?["mask"] = nil; if x.keys?.isEmpty == true { x.keys = nil }; return }
+            if let kind { x.maskKind = kind }
+            if x.maskKind == nil { x.maskKind = "rect" }
+            if x.mask == nil { x.mask = ClipXf.fullMask(aspect: aspect) }
+            let local = at ?? 0
+            var v = x.value("mask", at: local)
+            if v[2] < 0.0001 { v[2] = aspect * 100 }; if v[3] < 0.0001 { v[3] = 100 }
+            for (i, g) in given { v[i] = max(i >= 2 ? 0 : -1e6, g / u) }
+            if let at {
+                var ks = x.keys ?? [:]; var k = ks["mask"] ?? []
+                if k.isEmpty, at > self.frame * 0.5 { k.append(Keyframe(t: 0, v: x.value("mask"))) }   // start from the fixed value
+                if let i = k.firstIndex(where: { abs($0.t - at) < self.frame * 0.5 }) { k[i].v = v; if let ease { k[i].e = ease == "linear" ? nil : ease } }
+                else { k.append(Keyframe(t: at, v: v, e: ease == nil || ease == "linear" ? nil : ease)); k.sort { $0.t < $1.t } }
+                ks["mask"] = k; x.keys = ks
+            } else if let k = x.keys?["mask"], !k.isEmpty, let i = k.firstIndex(where: { abs($0.t - local) < self.frame * 0.5 }) {
+                x.keys?["mask"]?[i].v = v
+            } else { x.mask = v }
+        }
+    }
     public func liveUpperClip(_ id: String) -> Clip? { (liveUp ?? project.upperClips)?.first { $0.id == id } ?? (liveV1 ?? project.clips).first { $0.id == id } }
     /// path of a layer's image file
     public func layerPath(_ o: Overlay) -> String? { project.layerPath(o, base: base) }
@@ -1197,6 +1226,11 @@ public final class Editor: ObservableObject {
         b.audio.keys = b.audio.keys?.map { VolKey(t: $0.t - d1, db: $0.db) }
         b.audio.fadeIn = nil; a.audio.fadeOut = nil
         (a.zoom, b.zoom) = KF.split(a.zoom, at: d1); (a.motion, b.motion) = KF.split(a.motion, at: d1)
+        if let ks = a.xf?.keys {     // transform / mask keyframes: each half keeps its part, the second half's times start at 0
+            var ka: [String: [Keyframe]] = [:], kb: [String: [Keyframe]] = [:]
+            for (prop, k) in ks { let (x, y) = KF.split(k, at: d1); ka[prop] = x; kb[prop] = y }
+            a.xf?.keys = ka; b.xf?.keys = kb
+        }
         p.clips[i] = a; p.clips.insert(b, at: i + 1)
         if var ac = p.audioClips {
             for k in ac.indices.reversed() where ac[k].link == a.id {
@@ -1381,7 +1415,7 @@ public final class Editor: ObservableObject {
             return ["project": try JSONSerialization.jsonObject(with: d)]
         case "inspector_tab": if let t = str(c, "tab") { inspectorTab = t }; return [:]       // testing aid: clip | color | audio
         case "paste_attrs":
-            // ids= parts=all|transform,zoom,crop,shadow,color : the copied clip's look onto these clips (Final Cut Paste Attributes)
+            // ids= parts=all|transform,zoom,crop,shadow,mask,color : the copied clip's look onto these clips (Final Cut Paste Attributes)
             guard let src = attrClip else { throw RenderError.message("Copy a clip first (⌘C), then paste its attributes") }
             let ids = Set((str(c, "ids") ?? selection.joined(separator: ",")).split(separator: ",").map(String.init)).subtracting([src.id])
             guard !ids.isEmpty else { throw RenderError.message("Select the clips to paste onto") }
@@ -1398,6 +1432,7 @@ public final class Editor: ObservableObject {
                 }
                 if want("crop") { x.crop = sx.crop; ks["crop"] = sx.keys?["crop"] }
                 if want("shadow") { x.shadow = sx.shadow; ks["shadow"] = sx.keys?["shadow"] }
+                if want("mask") { x.maskKind = sx.maskKind; x.mask = sx.mask; ks["mask"] = sx.keys?["mask"] }
                 ks = ks.filter { !$0.value.isEmpty }
                 x.keys = ks.isEmpty ? nil : ks
                 d.xf = x.isIdentity ? nil : x
@@ -1423,7 +1458,7 @@ public final class Editor: ObservableObject {
                     before += count(c)
                     if let z = c.zoom, z.count > 2 { c.zoom = Editor.simplifyEased(z, tol: 0.006) }
                     if var x = c.xf, let ks = x.keys {
-                        let tol = ["position": 0.4, "scale": 0.006, "rotation": 0.5, "opacity": 0.02, "crop": 0.004, "shadow": 0.02]
+                        let tol = ["position": 0.4, "scale": 0.006, "rotation": 0.5, "opacity": 0.02, "crop": 0.004, "shadow": 0.02, "mask": 0.3]
                         x.keys = Dictionary(uniqueKeysWithValues: ks.map { ($0.key, $0.value.count > 2 ? Editor.simplifyEased($0.value, tol: tol[$0.key] ?? 0.01) : $0.value) })
                         c.xf = x
                     }
@@ -2818,18 +2853,56 @@ public final class Editor: ObservableObject {
             commitLive()
             return ["ids": ids]
         case "pip":
-            // clip=<V2+ clip> [x= y= px from centre] [scale=] [rotation=] [opacity=] [crop=l,r,t,b]
+            // clip= [x= y= px from centre] [scale=] [rotation=] [opacity=] [crop=l,r,t,b] [shadow=opacity,softness,distance]
+            // [mask=rect/circle/none mask_x= mask_y= mask_w= mask_h= radius= feather= (px; see clip_mask)]
             let id = try need(str(c, "clip"), "clip"); try refuseIfLocked([id])
             let u = Double(project.settings.height) / 100
+            try maskArgs(c, id)
             liveUpper([id]) { x in
                 if self.num(c, "x") != nil || self.num(c, "y") != nil { let p = x.position ?? [0, 0]; x.position = [self.num(c, "x").map { $0 / u } ?? p[0], self.num(c, "y").map { $0 / u } ?? p[1]] }
                 if let v = self.num(c, "scale") { x.scale = v }
                 if let v = self.num(c, "rotation") { x.rotation = v }
                 if let v = self.num(c, "opacity") { x.opacity = v }
                 if let cr = self.str(c, "crop") { let v = cr.split(separator: ",").compactMap { Double($0) }; if v.count == 4 { x.crop = v } }
+                if let sh = self.str(c, "shadow") { let v = sh.split(separator: ",").compactMap { Double($0) }; if v.count == 3 { x.shadow = v } }
             }
             commitLive()
             return ["clip": id]
+        case "clip_mask":
+            // clip= kind=rect/circle/none [x= y= centre, px from the frame centre, y up] [w= h= size px, 0 = whole frame] [radius= corners px] [feather= soft edge px]
+            // [at= seconds from the clip's start: sets a keyframe there, so the mask can grow / shrink; ease=linear/in/out/s]
+            // Works on V1 and on clips above. The mask is drawn on the full frame before scale / position, and the drop shadow follows it.
+            let id = try need(str(c, "clip"), "clip"); try refuseIfLocked([id])
+            guard liveUpperClip(id) != nil else { throw RenderError.message("No video clip \(id)") }
+            try maskArgs(c, id)
+            commitLive()
+            let x = liveUpperClip(id)?.xf ?? ClipXf(), u = Double(project.settings.height) / 100
+            return ["clip": id, "kind": x.maskKind ?? "none", "mask_px": x.value("mask").map { ($0 * u).rounded() }, "keyframes": x.keys?["mask"]?.count ?? 0]
+        case "clip_key":
+            // clip= prop=position/scale/rotation/opacity/crop/shadow/mask at= (seconds from the clip's start) value=a,b,... [ease=linear/in/out/s]
+            // [remove=true]. Units as in the inspector: position and mask in px, scale 1 = 100 %, opacity 0..1, crop 0..1 of the frame.
+            // The first keyframe turns the property into an animated one.
+            let id = try need(str(c, "clip"), "clip"); try refuseIfLocked([id])
+            guard let clip = liveUpperClip(id) else { throw RenderError.message("No video clip \(id)") }
+            let prop = try need(str(c, "prop"), "prop")
+            guard ClipXf.props.contains(prop) else { throw RenderError.message("prop must be one of \(ClipXf.props.joined(separator: ", "))") }
+            let at = try need(num(c, "at"), "at")
+            guard at >= -0.0001, at <= clip.duration + 0.0001 else { throw RenderError.message("at must be between 0 and the clip's length (\(clip.duration) s)") }
+            let u = Double(project.settings.height) / 100
+            let pxProps: Set<String> = ["position", "mask"]
+            liveUpper([id]) { x in
+                var ks = x.keys ?? [:]; var k = ks[prop] ?? []
+                if let i = k.firstIndex(where: { abs($0.t - at) < self.frame * 0.5 }) { k.remove(at: i) }
+                if !self.flag(c, "remove") {
+                    var v = x.value(prop, at: at)
+                    let given = (self.str(c, "value") ?? "").split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
+                    for (i, g) in given.enumerated() where i < v.count { if let g { v[i] = pxProps.contains(prop) ? g / u : g } }
+                    let e = self.str(c, "ease"); k.append(Keyframe(t: at, v: v, e: e == nil || e == "linear" ? nil : e)); k.sort { $0.t < $1.t }
+                }
+                ks[prop] = k.isEmpty ? nil : k; x.keys = ks.isEmpty ? nil : ks
+            }
+            commitLive()
+            return ["clip": id, "prop": prop, "keyframes": liveUpperClip(id)?.xf?.keys?[prop]?.count ?? 0]
         case "live_bench":
             // testing aid: n= live moves of layer id= by 1 unit each, timed through the live redraw path
             let id = try need(str(c, "id"), "id"), n = Int(num(c, "n") ?? 30)

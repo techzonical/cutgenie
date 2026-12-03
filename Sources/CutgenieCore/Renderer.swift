@@ -119,12 +119,13 @@ public enum Renderer {
         let x = u.transformed(by: r)
         return x.transformed(by: CGAffineTransform(translationX: -x.extent.minX, y: -x.extent.minY))
     }
-    /// a clip's picture-in-picture settings: crop, then scale / rotate around the frame centre, move, fade, drop shadow
+    /// a clip's picture-in-picture settings: crop and mask, then scale / rotate around the frame centre, move, fade, drop shadow
     static func applyXf(_ u0: CIImage, _ x: ClipXf, _ extent: CGRect) -> CIImage {
         var u = u0
         if let cr = x.crop, cr.contains(where: { $0 > 0.0001 }) {
             u = u.cropped(to: CGRect(x: extent.width * cr[0], y: extent.height * cr[3], width: extent.width * max(0.02, 1 - cr[0] - cr[1]), height: extent.height * max(0.02, 1 - cr[2] - cr[3])))
         }
+        if let kind = x.maskKind { u = clipMask(u, kind, x.value("mask"), extent) }
         let pu = extent.height / 100, pos = x.position ?? [0, 0]
         var tr = CGAffineTransform(translationX: -extent.midX, y: -extent.midY).concatenating(CGAffineTransform(scaleX: x.scale ?? 1, y: x.scale ?? 1))
         if let r = x.rotation, abs(r) > 0.001 { tr = tr.concatenating(CGAffineTransform(rotationAngle: r * .pi / 180)) }
@@ -141,6 +142,32 @@ public enum Renderer {
         }
         if let o = x.opacity, o < 0.999 { u = u.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: o)]) }
         return u
+    }
+    /// keeps the part of a clip inside its mask: rounded rectangle or ellipse, soft edge = feather.
+    /// m = [x, y, w, h, radius, feather] in % of the frame height, centre from the frame centre (y up); w or h 0 = whole frame.
+    /// Drawn with Core Image generators (GPU, any resolution, works the same on HDR / HLG pictures: only alpha changes).
+    static func clipMask(_ u: CIImage, _ kind: String, _ m: [Double], _ extent: CGRect) -> CIImage {
+        let k = extent.height / 100
+        let w = m[2] > 0.0001 ? m[2] * k : extent.width, h = m[3] > 0.0001 ? m[3] * k : extent.height
+        let cx = extent.midX + m[0] * k, cy = extent.midY + m[1] * k
+        let feather = max(0, m[5] * k)
+        let white = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
+        var mask: CIImage
+        if kind == "circle" {
+            // a circle of radius w/2 with a soft rim, stretched to the ellipse's height
+            let r = max(0.5, w / 2), f = max(0.5, feather)
+            mask = CIFilter(name: "CIRadialGradient", parameters: ["inputCenter": CIVector(x: 0, y: 0), "inputRadius0": max(0, r - f / 2), "inputRadius1": r + f / 2,
+                                                                   "inputColor0": white, "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0)])!.outputImage!
+                .cropped(to: CGRect(x: -r - f, y: -r - f, width: 2 * (r + f), height: 2 * (r + f)))
+                .transformed(by: CGAffineTransform(scaleX: 1, y: h / max(1, w)).concatenating(CGAffineTransform(translationX: cx, y: cy)))
+        } else {
+            let rect = CGRect(x: cx - w / 2, y: cy - h / 2, width: max(1, w), height: max(1, h))
+            let rad = min(max(0, m[4] * k), min(rect.width, rect.height) / 2)
+            mask = CIFilter(name: "CIRoundedRectangleGenerator", parameters: ["inputExtent": CIVector(cgRect: rect), "inputRadius": rad, "inputColor": white])!.outputImage!
+            if feather > 0.3 { mask = mask.applyingGaussianBlur(sigma: feather / 2) }
+        }
+        mask = mask.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: extent)).cropped(to: extent)
+        return u.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: mask]).cropped(to: u.extent)
     }
     struct TitleSnap { var at: Double; var duration: Double; var image: CIImage }
 

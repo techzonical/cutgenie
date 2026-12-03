@@ -41,6 +41,8 @@ The notes below come straight from the source (`Sources/CutgenieCore/Editor.swif
 | `audio_track` | track=A1/A2...: which track the Audio panel edits |
 | `blade_all` | cuts every clip and graphic (all lanes) that spans at= (default playhead), selected or not (Final Cut ⇧ blade) |
 | `blade_selected` | cuts every selected clip and graphic that spans at= (default playhead); with nothing selected, the clip under the playhead |
+| `clip_key` | clip= prop=position/scale/rotation/opacity/crop/shadow/mask at= (seconds from the clip's start) value=a,b,... [ease=linear/in/out/s] [remove=true]. Units as in the inspector: position and mask in px, scale 1 = 100 %, opacity 0..1, crop 0..1 of the frame. The first keyframe turns the property into an animated one. |
+| `clip_mask` | clip= kind=rect/circle/none [x= y= centre, px from the frame centre, y up] [w= h= size px, 0 = whole frame] [radius= corners px] [feather= soft edge px] [at= seconds from the clip's start: sets a keyframe there, so the mask can grow / shrink; ease=linear/in/out/s] Works on V1 and on clips above. The mask is drawn on the full frame before scale / position, and the drop shadow follows it. |
 | `commit_audio` |  |
 | `commit_live` |  |
 | `copy` |  |
@@ -80,9 +82,9 @@ The notes below come straight from the source (`Sources/CutgenieCore/Editor.swif
 | `overlay_delete` |  |
 | `overlay_edit` | id=&lt;graphic id&gt; [offset=] [duration=] [trim_start=&lt;seconds to remove from the start, negative extends&gt;] |
 | `paste` | at= (default playhead). Clips are inserted into the main storyline (later clips move right); graphics and audio clips go on top at the same relative times, each on the first track with room. |
-| `paste_attrs` | ids= parts=all/transform,zoom,crop,shadow,color : the copied clip's look onto these clips (Final Cut Paste Attributes) |
+| `paste_attrs` | ids= parts=all/transform,zoom,crop,shadow,mask,color : the copied clip's look onto these clips (Final Cut Paste Attributes) |
 | `paste_grade` | ids= (default: selected clips): gives them the copied grade (replaces theirs). One undo step. |
-| `pip` | clip=&lt;V2+ clip&gt; [x= y= px from centre] [scale=] [rotation=] [opacity=] [crop=l,r,t,b] |
+| `pip` | clip= [x= y= px from centre] [scale=] [rotation=] [opacity=] [crop=l,r,t,b] [shadow=opacity,softness,distance] [mask=rect/circle/none mask_x= mask_y= mask_w= mask_h= radius= feather= (px; see clip_mask)] |
 | `play` | a player that died (sound device switched, decoder error...) gets a fresh one instead of staying silent and frozen |
 | `play_speed` | speed= : how fast the viewer plays (0.5, 1, 1.25, 1.5, 2, 3, 4...). Does not change the edit. |
 | `playback_scale` | scale=1/0.5/0.25 - viewer playback resolution |

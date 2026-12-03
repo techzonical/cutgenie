@@ -81,11 +81,18 @@ public struct ClipXf: Codable, Equatable {
     public var opacity: Double?
     public var crop: [Double]?
     public var shadow: [Double]?       // opacity 0...1, softness px, distance px (down right)
+    /// shape mask on the picture: "rect" (rounded corners) or "circle" (ellipse); nil = no mask
+    public var maskKind: String?
+    /// mask in % of the frame height (same unit as position), on the uncropped frame before scale / move:
+    /// [centre x, centre y (up), width, height, corner radius, feather]. Width or height 0 = the whole frame.
+    public var mask: [Double]?
     /// keyframes per property, t from the clip's start: "position" [x, y], "scale" [s], "rotation" [deg], "opacity" [0...1],
-    /// "crop" [l, r, t, b], "shadow" [opacity, softness, distance]. A property with keyframes ignores its fixed value.
+    /// "crop" [l, r, t, b], "shadow" [opacity, softness, distance], "mask" [x, y, w, h, radius, feather]. A property with keyframes ignores its fixed value.
     public var keys: [String: [Keyframe]]?
     public init() {}
-    public static let props = ["position", "scale", "rotation", "opacity", "crop", "shadow"]
+    public static let props = ["position", "scale", "rotation", "opacity", "crop", "shadow", "mask"]
+    /// a mask the size of the whole frame (width / height as a frame of that aspect), in mask units
+    public static func fullMask(aspect: Double) -> [Double] { [0, 0, aspect * 100, 100, 0, 0] }
     /// the fixed (not animated) value of a property
     public func value(_ p: String) -> [Double] {
         switch p {
@@ -95,6 +102,7 @@ public struct ClipXf: Codable, Equatable {
         case "opacity": return [opacity ?? 1]
         case "crop": return crop ?? [0, 0, 0, 0]
         case "shadow": return shadow ?? [0, 30, 12]
+        case "mask": let m = mask ?? []; return (0..<6).map { $0 < m.count ? m[$0] : 0 }
         default: return [0]
         }
     }
@@ -106,6 +114,7 @@ public struct ClipXf: Codable, Equatable {
         case "opacity": opacity = v[0]
         case "crop": crop = v
         case "shadow": shadow = v
+        case "mask": mask = v
         default: break
         }
     }
@@ -123,7 +132,7 @@ public struct ClipXf: Codable, Equatable {
     }
     public var isIdentity: Bool {
         (position ?? [0, 0]).allSatisfy { abs($0) < 0.0001 } && abs((scale ?? 1) - 1) < 0.0001 && abs(rotation ?? 0) < 0.001
-            && (opacity ?? 1) > 0.999 && (crop ?? [0, 0, 0, 0]).allSatisfy { $0 < 0.0001 } && (shadow?.first ?? 0) < 0.001 && (keys ?? [:]).values.allSatisfy { $0.isEmpty }
+            && (opacity ?? 1) > 0.999 && (crop ?? [0, 0, 0, 0]).allSatisfy { $0 < 0.0001 } && (shadow?.first ?? 0) < 0.001 && maskKind == nil && (keys ?? [:]).values.allSatisfy { $0.isEmpty }
     }
 }
 

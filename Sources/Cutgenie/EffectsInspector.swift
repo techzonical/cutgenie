@@ -12,7 +12,7 @@ struct EffectsInspector: View {
     }
     var upperID: String? {
         guard let id = editor.primarySelection else { return nil }
-        // any video clip, on V1 or above: crop / position / scale / shadow
+        // any video clip, on V1 or above: crop / position / scale / shadow / mask
         return (editor.project.upperClips ?? []).contains(where: { $0.id == id }) || editor.project.clips.contains(where: { $0.id == id }) ? id : nil
     }
     var body: some View { SectionsPanel { panel } }
@@ -589,7 +589,7 @@ struct PipControls: View {
             let x = c.xf ?? ClipXf()
             var here: [(String, Keyframe, Int)] = []
             let _ = {
-                let names = ["position": "Position", "scale": "Scale", "rotation": "Rotation", "opacity": "Opacity", "crop": "Crop", "shadow": "Shadow"]
+                let names = ["position": "Position", "scale": "Scale", "rotation": "Rotation", "opacity": "Opacity", "crop": "Crop", "shadow": "Shadow", "mask": "Mask"]
                 for (p, k) in (x.keys ?? [:]).sorted(by: { $0.key < $1.key }) { if let i = k.firstIndex(where: { abs($0.t - local) < half }) { here.append((names[p] ?? p, k[i], i)) } }
                 if let z = c.zoom, let i = z.firstIndex(where: { abs($0.t - local) < half }) { here.append(("Zoom", z[i], i)) }
                 if let m = c.motion, let i = m.firstIndex(where: { abs($0.t - local) < half }) { here.append(("Slide", m[i], i)) }
@@ -685,6 +685,28 @@ struct PipControls: View {
                     krow("Opacity", "shadow", 0, 0...100, k: 100, unit: "%")
                     krow("Softness", "shadow", 1, 0...150, k: 1, unit: "px")
                     krow("Distance", "shadow", 2, 0...150, k: 1, unit: "px")
+                }
+                InspectorSection("Mask", key: "pip.mask", open: false, changed: x.maskKind != nil || hasKeys(["mask"]),
+                                 reset: { editor.liveUpper([id]) { $0.maskKind = nil; $0.mask = nil; $0.keys?["mask"] = nil }; done() }) {
+                    let aspect = Double(editor.project.settings.width) / Double(max(1, editor.project.settings.height))
+                    Picker("Shape", selection: Binding(get: { x.maskKind ?? "none" }, set: { k in
+                        editor.liveUpper([id]) { m in
+                            if k == "none" { m.maskKind = nil; m.mask = nil; m.keys?["mask"] = nil; return }
+                            m.maskKind = k
+                            if m.mask == nil {   // start from a centred shape that fits the frame
+                                m.mask = k == "circle" ? [0, 0, 70, 70, 0, 0] : [0, 0, aspect * 100, 100, 6, 0]
+                            }
+                        }; done() })) {
+                        Text("None").tag("none"); Text("Rounded rectangle").tag("rect"); Text("Circle").tag("circle")
+                    }.font(.caption).help("Show the picture inside a shape. Animate it with the diamonds to grow or shrink it.")
+                    if x.maskKind != nil {
+                        krow("Centre X", "mask", 0, -PW...PW, k: u, unit: "px")
+                        krow("Centre Y", "mask", 1, -PH...PH, k: u, unit: "px")
+                        krow("Width", "mask", 2, 0...(aspect * 100 * u), k: u, unit: "px")
+                        krow("Height", "mask", 3, 0...(100 * u), k: u, unit: "px")
+                        if x.maskKind == "rect" { krow("Corners", "mask", 4, 0...(50 * u), k: u, unit: "px") }
+                        krow("Feather", "mask", 5, 0...(10 * u), k: u, unit: "px")
+                    }
                 }
                 InspectorSection("Crop", key: "pip.crop", open: false, changed: (x.crop.map { $0.contains { $0 > 0 } } ?? false) || hasKeys(["crop"]),
                                  reset: { editor.liveUpper([id]) { $0.crop = nil; $0.keys?["crop"] = nil }; done() }) {

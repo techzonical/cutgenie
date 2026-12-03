@@ -20,7 +20,7 @@ Times are in seconds. Unknown keys are ignored, and optional keys are left out w
     { "id": "c1", "asset": "a1", "sourceIn": 12.0, "duration": 4.5, "offset": 0,
       "audio": { "gainDb": 0 }, "color": { "exposure": 0, "contrast": 1, "saturation": 1, "temperature": 6500 } }
   ],
-  "upperClips": [],        // video on V2, V3... (field "lane": 1 = V2), with "xf" transforms
+  "upperClips": [],        // video on V2, V3... (field "lane": 1 = V2), with "xf" transforms; any clip's "xf" can hold "maskKind" (rect or circle) and "mask" [x, y, w, h, radius, feather] in % of the frame height
   "audioClips": [],        // sound on A2, A3...
   "overlays": [],          // graphics layers: text, shapes, images (keyframed position / scale / rotation / opacity)
   "markers": [],

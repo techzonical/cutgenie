@@ -7,6 +7,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   edit      split + undo work and the clip count comes back
   text      a text layer can be added
   export    a 4 s export is written, has picture and sound, and is the right length
+  mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
 Needs: ffmpeg / ffprobe on PATH, and `swift build -c release` done first.
 """
@@ -61,6 +62,11 @@ ff("-f", "lavfi", "-i", "smptehdbars=s=1920x1080:r=30:d=6", "-f", "lavfi", "-i",
    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", a)
 ff("-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=6", "-f", "lavfi", "-i", "sine=frequency=880:duration=6",
    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", b)
+# an HLG (HDR) clip, like an iPhone recording: plain white, 10-bit HEVC tagged BT.2020 / HLG
+hlg = os.path.join(WORK, "hlg.mov")
+ff("-f", "lavfi", "-i", "color=c=white:s=1920x1080:r=30:d=6", "-c:v", "libx265", "-tag:v", "hvc1", "-pix_fmt", "yuv420p10le",
+   "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc",
+   "-x265-params", "colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc:log-level=error", hlg)
 
 
 def clip(i, asset, src_in, dur, off):
@@ -70,8 +76,8 @@ def clip(i, asset, src_in, dur, off):
 
 proj = os.path.join(WORK, "smoke.cutgenie.json")
 json.dump({"version": 1, "name": "smoke", "titles": [],
-           "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}],
-           "clips": [clip(1, "a", 0, 3, 0), clip(2, "b", 1, 3, 3)],
+           "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}, {"id": "h", "path": hlg}],
+           "clips": [clip(1, "a", 0, 3, 0), clip(2, "b", 1, 3, 3), clip(3, "h", 0, 3, 6)],
            "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(proj, "w"))
 
 for p in port_pids():
@@ -87,13 +93,44 @@ else:
 try:
     r = ctl("open", f"path={proj}")
     st = ctl("status")
-    check("open", r.get("ok") is True and st.get("clips") == 2, f"{st.get('clips')} clips, {r.get('duration', 0):.1f} s")
+    check("open", r.get("ok") is True and st.get("clips") == 3, f"{st.get('clips')} clips, {r.get('duration', 0):.1f} s")
 
     ctl("split", "at=1.5"); n1 = ctl("status").get("clips"); ctl("undo"); n2 = ctl("status").get("clips")
-    check("edit", n1 == 3 and n2 == 2, f"split -> {n1} clips, undo -> {n2}")
+    check("edit", n1 == 4 and n2 == 3, f"split -> {n1} clips, undo -> {n2}")
 
     r = ctl("add_text")
     check("text", r.get("ok") is True, r.get("error", "") or "added")
+
+    # mask: a 600 px circle on the bars, then on the HLG clip; the corner of the frame turns black, the centre keeps the picture
+    def px(path, x, y):
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"crop=1:1:{x}:{y},format=rgb24", "-frames:v", "1", "-f", "rawvideo", "-"],
+                           capture_output=True)
+        return sum(r.stdout[:3]) / 3 if len(r.stdout) >= 3 else -1
+
+    def frame(t, name):
+        f = os.path.join(WORK, name); ctl("render_frame", f"time={t}", f"out={f}"); return f
+    plain = frame(1.0, "nomask.png")
+    m1 = ctl("clip_mask", "clip=c1", "kind=circle", "w=600", "h=600")
+    f1 = frame(1.0, "mask.png")
+    sdr_ok = m1.get("ok") is True and px(plain, 60, 60) > 20 and px(f1, 60, 60) < 8 and px(f1, 960, 300) > 20
+    ctl("clip_mask", "clip=c1", "at=0", "w=400", "h=400"); ctl("clip_mask", "clip=c1", "at=2", "w=1800", "h=1800", "ease=s")
+    f0, f2 = frame(0.1, "k0.png"), frame(2.5, "k2.png")
+    key_ok = px(f0, 960, 260) < 8 and px(f2, 960, 260) > 20     # small circle early, big one later
+    fs1 = frame(1.2, "split-before.png"); ctl("split", "at=0.8"); fs2 = frame(1.2, "split-after.png"); ctl("undo")
+    key_ok = key_ok and abs(px(fs1, 960, 230) - px(fs2, 960, 230)) < 6 and abs(px(fs1, 700, 540) - px(fs2, 700, 540)) < 6   # a cut keeps the animation
+    mh = ctl("clip_mask", "clip=c3", "kind=rect", "w=800", "h=500", "radius=80")
+    fh = frame(7.0, "hlg.png")
+    hlg_ok = mh.get("ok") is True and px(fh, 60, 60) < 8 and px(fh, 960, 540) > 150 and px(fh, 562, 292) < 8   # rounded corner cut
+    out_m = os.path.join(WORK, "mask.mp4")
+    ctl("export", f"out={out_m}", "from=0.5", "to=1.5", "codec=h264", "mbps=8", "overwrite=true")
+    still = os.path.join(WORK, "mask-export.png")
+    if os.path.exists(out_m):
+        ff("-ss", "0.3", "-i", out_m, "-frames:v", "1", still)
+    exp_ok = os.path.exists(still) and px(still, 60, 60) < 12 and px(still, 960, 540) > 20
+    pr = ctl("get_project")
+    saved = json.dumps(pr)
+    check("mask", sdr_ok and key_ok and hlg_ok and exp_ok and '"maskKind"' in saved,
+          f"circle {sdr_ok}, keyframes {key_ok}, HLG {hlg_ok}, export {exp_ok}")
 
     out = os.path.join(WORK, "out.mp4")
     r = ctl("export", f"out={out}", "from=1", "to=5", "codec=hevc", "mbps=8", "overwrite=true")
@@ -105,5 +142,5 @@ finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)
 
-print(f"\n{4 - len(fails)} of 4 smoke checks passed  (files in {WORK})")
+print(f"\n{5 - len(fails)} of 5 smoke checks passed  (files in {WORK})")
 sys.exit(1 if fails else 0)

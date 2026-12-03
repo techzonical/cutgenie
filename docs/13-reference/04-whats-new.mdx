@@ -17,6 +17,9 @@ The full list is in [CHANGELOG.md](../../CHANGELOG.md). Highlights:
 - No timestamps needed: Claude listens to your video (with Whisper, on your Mac) and places titles, zooms and cuts by
   what you say.
 - New control command `set_zoom` for zooms on the main track.
+- Masks for video clips: show a clip in a circle or a rounded rectangle, animate it to grow or shrink, with the drop
+  shadow following the shape (Effects ▸ Mask, and the `clip_mask` and `clip_key` commands).
+- Fix: splitting a clip keeps its transform keyframes in the right place on both halves.
 - Fix: the `seek` control command now moves the playhead too.
 
 **0.1.0, first public release**
