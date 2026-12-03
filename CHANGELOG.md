@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Documentation: 13 chapters for beginners in `docs/`, with screenshots made by `scripts/make_screenshots.sh`.
 - Claude Code skills (`skills/`) and plugin (`.claude-plugin/`) for editing by asking Claude.
