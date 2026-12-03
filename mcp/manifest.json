@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "cutgenie",
   "display_name": "Cutgenie",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "Edit videos in Cutgenie by chatting with Claude: cut pauses, trim, titles placed by what you say, zooms, sound, colour, blur and export.",
   "long_description": "Lets Claude edit the project open in **Cutgenie**, the macOS video editor, on this Mac. Ask in plain words, for example *cut the pauses out of my intro* or *export it for YouTube*.\n\nSafety: your original video and sound files are never changed. A version of the project is saved before the first edit, mistakes are undone, and an existing export is only replaced after you say yes. Cutgenie only accepts commands from this Mac.",
   "author": { "name": "Vishal Pratap", "url": "https://techzonical.in" },
