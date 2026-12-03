@@ -19,6 +19,11 @@ Patterns: slow push-in `0:1,6:1.1:s`; punch-in at a key word `3.9:1,4:1.2` (hold
 
 1. Put the clip on a track above: `cg to_lane clip=<id> lane=1 at=<t>`.
 2. Place it: `cg pip clip=<id> x=560 y=300 scale=0.35` (px from the centre, y up). Add `crop=l,r,t,b` to crop.
+3. Circle or rounded box: `cg clip_mask clip=<id> kind=circle w=700 h=700` or `kind=rect w=900 h=700 radius=60`
+   (px on the full frame, before scale; `feather=` softens the edge; `kind=none` removes it). Works on V1 too.
+4. Animate (face shrinks into a circle and back): keyframes with `cg clip_key clip=<id> prop=scale at=<s> value=0.35 ease=s`,
+   `prop=position value=560,300`, and `cg clip_mask clip=<id> at=<s> w= h= radius= ease=s` (at = seconds from the clip's start).
+   Add a shadow with `cg pip clip=<id> shadow=0.5,30,12`.
 
 Tidy busy keyframes with `cg simplify_keys ids=<id>`.
 

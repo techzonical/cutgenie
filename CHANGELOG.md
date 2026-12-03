@@ -8,6 +8,10 @@
   dependencies that saves a version before editing and never replaces an export without a yes.
 - Connector tool `cutgenie_transcribe`: word-by-word transcript of a clip with Whisper (whisper.cpp) on this Mac, with a choice of speech model (base, small, or large for Hindi and Hinglish), so
   Claude can place titles, zooms and cuts by what is said. New pages *Transcripts* and *Example: place things by what you say*.
+- Clip masks: any video clip (V1 or above) can be shown in a rounded rectangle or a circle, with feather, keyframes and
+  easing; the drop shadow follows the shape; works on HLG. Inspector section *Mask*, new control commands `clip_mask`
+  and `clip_key` (keyframes for any clip transform), `pip` takes `mask=` and `shadow=`, `paste_attrs` copies masks.
+- Fix: splitting a clip keeps its transform keyframes on both halves.
 - New control command `set_zoom` (main-track zoom keyframes); testing aids `ui_size`, `ui_sections`, `ui_split`.
 - Fix: `seek` now moves the playhead as well as the picture.
 
