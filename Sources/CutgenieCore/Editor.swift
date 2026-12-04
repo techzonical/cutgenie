@@ -363,6 +363,18 @@ public final class Editor: ObservableObject {
         if ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.set(url.path, forKey: "lastProject") }
         try await rebuild(keepTime: false)
     }
+    /// no project open: the editor goes back to empty and the next launch shows the project browser
+    public func closeProject() {
+        autosave()        // unsaved work stays in Recovery, as when switching projects
+        player.pause(); player.replaceCurrentItem(with: nil)
+        releaseLock()
+        if let u = projectURL { Log.write("closed \(u.path)") }
+        project = Project(); projectURL = nil; savedProject = nil; built = nil
+        undoStack = []; redoStack = []; recoveryOffer = nil
+        selection = []; selectedClip = nil; selectedOverlay = nil; selectedMarker = nil; liveBase = nil; liveOv = nil; liveUp = nil; liveV1 = nil
+        playhead = 0
+        if ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.removeObject(forKey: "lastProject") }
+    }
     /// put back the unsaved work found on open (one undo step, so it can be taken back)
     public func restoreRecovery() async {
         guard let u = projectURL, let (rp, _) = Recovery.load(for: u.path) else { recoveryOffer = nil; return }
@@ -1525,6 +1537,12 @@ public final class Editor: ObservableObject {
         case "open":
             try await open(try need(str(c, "path"), "path"))
             return ["duration": built?.duration ?? 0]
+        case "close_project":
+            // closes the open project (unsaved changes stay in Recovery); Cutgenie then shows no project, and the next launch
+            // starts at the project browser instead of reopening it. Save first if you want the changes in the file.
+            let was = projectURL?.path
+            closeProject()
+            return ["closed": was ?? ""]
         case "save":
             let url = str(c, "path").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
             let dest = try need(url ?? projectURL, "path (project has no file yet)")

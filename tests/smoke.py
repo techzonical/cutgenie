@@ -7,6 +7,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   edit      split + undo work and the clip count comes back
   text      a text layer can be added
   export    a 4 s export is written, has picture and sound, and is the right length
+  close     closing the project leaves Cutgenie empty, and it opens again
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
 Needs: ffmpeg / ffprobe on PATH, and `swift build -c release` done first.
@@ -138,9 +139,14 @@ try:
     streams = probe(out, "stream=codec_type") if os.path.exists(out) else []
     check("export", r.get("ok") is True and abs(dur - 4) < 0.15 and "video" in streams and "audio" in streams,
           f"{dur:.2f} s, streams {', '.join(streams) or 'none'}")
+    ctl("save")
+    r = ctl("close_project"); st = ctl("status")
+    r2 = ctl("open", f"path={proj}"); st2 = ctl("status")
+    check("close", r.get("ok") is True and st.get("path") == "" and st.get("clips") == 0 and r2.get("ok") is True and st2.get("clips") == 3,
+          f"after close: {st.get('clips')} clips, path '{st.get('path')}'; reopened: {st2.get('clips')} clips")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)
 
-print(f"\n{5 - len(fails)} of 5 smoke checks passed  (files in {WORK})")
+print(f"\n{6 - len(fails)} of 6 smoke checks passed  (files in {WORK})")
 sys.exit(1 if fails else 0)
