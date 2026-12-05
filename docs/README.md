@@ -121,7 +121,7 @@ You don't need to know anything about video editing to start. Every page does on
 1. [Glossary](13-reference/01-glossary.mdx)
 2. [Frequently asked questions](13-reference/02-faq.mdx)
 3. [Troubleshooting](13-reference/03-troubleshooting.mdx)
-4. [What's new](13-reference/04-whats-new.mdx)
+4. [Release notes](13-reference/04-release-notes.mdx)
 5. [Architecture](13-reference/05-architecture.mdx)
 6. [Control commands](13-reference/06-control-commands.mdx)
 7. [Project file format](13-reference/07-project-format.mdx)
