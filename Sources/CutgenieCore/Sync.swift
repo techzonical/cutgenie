@@ -20,13 +20,16 @@ public enum AudioSync {
             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
         reader.add(out)
         guard reader.startReading() else { return [] }
-        var s: [Float] = []
-        while let sb = out.copyNextSampleBuffer() {
-            guard let bb = CMSampleBufferGetDataBuffer(sb) else { continue }
-            var len = 0; var ptr: UnsafeMutablePointer<CChar>?
-            CMBlockBufferGetDataPointer(bb, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &len, dataPointerOut: &ptr)
-            guard let p = ptr else { continue }
-            s.append(contentsOf: UnsafeBufferPointer(start: UnsafeRawPointer(p).assumingMemoryBound(to: Float.self), count: len / 4))
+        let s: [Float] = try await Blocking.run {
+            var s: [Float] = []
+            while let sb = out.copyNextSampleBuffer() {
+                guard let bb = CMSampleBufferGetDataBuffer(sb) else { continue }
+                var len = 0; var ptr: UnsafeMutablePointer<CChar>?
+                CMBlockBufferGetDataPointer(bb, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &len, dataPointerOut: &ptr)
+                guard let p = ptr else { continue }
+                s.append(contentsOf: UnsafeBufferPointer(start: UnsafeRawPointer(p).assumingMemoryBound(to: Float.self), count: len / 4))
+            }
+            return s
         }
         // 8 kHz -> 2 kHz (average of 4: a simple low-pass before thinning out)
         let q = Int(8000 / rate)

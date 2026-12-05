@@ -32,7 +32,12 @@ public final class Waveforms: @unchecked Sendable {
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sr, AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
         reader.add(out)
+        return try await Blocking.runBackground { readPeaks(reader, out) }
+    }
+
+    static func readPeaks(_ reader: AVAssetReader, _ out: AVAssetReaderTrackOutput) -> [Float] {
         guard reader.startReading() else { return [] }
+        let sr = 8000.0
         let per = Int(sr / rate)
         var env: [Float] = []; var cur: Int16 = 0; var n = 0
         while let sb = out.copyNextSampleBuffer() {
