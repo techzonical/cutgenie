@@ -1559,6 +1559,9 @@ public final class Editor: ObservableObject {
                 }
                 if c["name"] == nil { project.name = Self.projectName(dest.path) }
             }
+            // the open project's file was moved to the Trash or deleted (in Finder) since it was opened or saved:
+            // saving puts it back at its old place, and says so, so a trashed project never comes back unnoticed
+            let restored = dest.standardizedFileURL == projectURL?.standardizedFileURL && diskStamp != nil && !FileManager.default.fileExists(atPath: dest.path)
             let (target, why) = safeSaveURL(dest)
             if target == dest { Versions.keep(dest) }        // the file being replaced is kept (last 10 versions)
             try project.save(to: target)
@@ -1571,6 +1574,10 @@ public final class Editor: ObservableObject {
             } else if projectURL?.standardizedFileURL != dest.standardizedFileURL { projectURL = dest; takeLock(dest) }
             diskStamp = Self.mtime(target)
             var r: [String: Any] = ["saved": target.path]; if let why { r["conflict"] = why }
+            if restored {
+                r["restored"] = true
+                lastMessage = "\(target.lastPathComponent) had been moved or deleted (Trash?) - saving put it back here. Delete it again if you meant to."
+            }
             return r
         case "play":
             // a player that died (sound device switched, decoder error...) gets a fresh one instead of staying silent and frozen
