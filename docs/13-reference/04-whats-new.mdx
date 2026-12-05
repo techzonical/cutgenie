@@ -9,6 +9,15 @@ order: 4
 
 The full list is in [CHANGELOG.md](../../CHANGELOG.md). Highlights:
 
+**0.1.2**
+
+- Close project really closes the last open project; the next launch starts at the project browser.
+- Fix: export no longer hangs on big projects with many sound clips and layers (and `render_frame` / `analyze_audio`
+  no longer time out on them).
+- Stop always ends an export, and the new `cancel_export` command does the same for Claude.
+- Fix: transparent videos (ProRes 4444) on tracks above V1 keep their transparency.
+- Fix: a duplicated or new project is called by its own file name.
+
 **0.1.1**
 
 - Beginner documentation with screenshots for every chapter.
