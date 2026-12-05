@@ -264,6 +264,12 @@ public final class Editor: ObservableObject {
     var diskStamp: Date?
     var lockURL: URL?
     public private(set) var openElsewhere = false
+    /// "Video 571.cutgenie.json" -> "Video 571"
+    static func projectName(_ path: String) -> String {
+        var n = URL(fileURLWithPath: path).lastPathComponent
+        for ext in [".cutgenie.json", ".json", ".cutgenie"] where n.lowercased().hasSuffix(ext) { n = String(n.dropLast(ext.count)); break }
+        return n
+    }
     static func mtime(_ u: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
     static func lockFile(_ u: URL) -> URL { u.deletingLastPathComponent().appendingPathComponent("." + u.lastPathComponent + ".lock") }
     /// another running Cutgenie holds this file
@@ -1551,7 +1557,7 @@ public final class Editor: ObservableObject {
                 for i in project.assets.indices where !project.assets[i].path.hasPrefix("/") {
                     project.assets[i].path = old.appendingPathComponent(project.assets[i].path).standardizedFileURL.path
                 }
-                if c["name"] == nil { project.name = dest.deletingPathExtension().deletingPathExtension().lastPathComponent }
+                if c["name"] == nil { project.name = Self.projectName(dest.path) }
             }
             let (target, why) = safeSaveURL(dest)
             if target == dest { Versions.keep(dest) }        // the file being replaced is kept (last 10 versions)
@@ -2340,6 +2346,7 @@ public final class Editor: ObservableObject {
             let path = ((try need(str(c, "path"), "path")) as NSString).expandingTildeInPath
             guard !FileManager.default.fileExists(atPath: path) else { throw RenderError.message("A project with that name already exists") }
             var np = Project()
+            np.name = Self.projectName(path)          // the title bar shows the file's name, not "Untitled"
             if let w = num(c, "width") { np.settings.width = Int(w) }; if let h = num(c, "height") { np.settings.height = Int(h) }; if let f = num(c, "fps") { np.settings.fps = f }
             try np.save(to: URL(fileURLWithPath: path))
             try await open(path)
@@ -2349,17 +2356,16 @@ public final class Editor: ObservableObject {
             let path = ((try need(str(c, "path"), "path")) as NSString).expandingTildeInPath
             guard !FileManager.default.fileExists(atPath: path) else { throw RenderError.message("A project with that name already exists") }
             var np = project
+            np.name = Self.projectName(path)          // the copy is called by its own file name, not the original's
             if flag(c, "vertical") {
                 let w = np.settings.width, h = np.settings.height
                 let short = min(w, h)
                 np.settings.width = short; np.settings.height = short * 16 / 9 / 2 * 2; np.settings.fit = "fill"
             }
             // keep media paths working from the new place
-            let newBase = URL(fileURLWithPath: path).deletingLastPathComponent()
             for k in np.assets.indices where !np.assets[k].path.hasPrefix("/") {
                 if let u = project.resolve(np.assets[k].id, base: base) { np.assets[k].path = u.standardizedFileURL.path }
             }
-            _ = newBase
             try np.save(to: URL(fileURLWithPath: path))
             return ["path": path]
         case "detach_audio", "link_audio", "toggle_link":
