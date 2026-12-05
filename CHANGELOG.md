@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - Close project now really closes it when it is the only one open: Cutgenie shows the project browser with nothing
   open, and the next launch starts there instead of reopening it. New control command `close_project`.
@@ -15,6 +15,7 @@
   "Untitled". Both are now called by their own file name.
 - If the open project's file is moved to the Trash in Finder, saving puts it back and now says so, instead of
   bringing it back silently. (Tabs, recent projects and the last-opened project already skip files that are gone.)
+- Spotlight shows only the installed Cutgenie, not the build copies.
 
 ## 0.1.1
 

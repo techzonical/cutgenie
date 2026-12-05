@@ -1,6 +1,6 @@
 {
   "name": "cutgenie-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Cutgenie connector for the Claude desktop app (MCP server, no dependencies)",
   "main": "server/index.js",
