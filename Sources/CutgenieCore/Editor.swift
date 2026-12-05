@@ -2993,7 +2993,12 @@ public final class Editor: ObservableObject {
                 selection = [a.id]
                 return ["id": a.id, "lane": lane, "duration": dur]
             } else {
-                guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil), CGImageSourceGetCount(src) > 0 else { throw RenderError.message("not an image: \(nm)") }
+                guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil), CGImageSourceGetCount(src) > 0 else {
+                    if try await !AVURLAsset(url: URL(fileURLWithPath: path)).loadTracks(withMediaType: .video).isEmpty {
+                        throw RenderError.message("\(nm) is a video, not a picture: put it on a track above V1 as a clip (add_clip, then to_lane lane=1); transparent videos (ProRes 4444) keep their transparency there")
+                    }
+                    throw RenderError.message("not an image: \(nm)")
+                }
                 let dur = snap(num(c, "dur") ?? 5)
                 let ex = project.overlays ?? []
                 // graphics and video share the same video tracks: skip past anything already there
