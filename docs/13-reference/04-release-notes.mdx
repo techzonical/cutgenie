@@ -1,0 +1,62 @@
+---
+title: Release notes
+description: What changed in each version of Cutgenie, newest first, with a download link for each.
+section: Reference
+order: 4
+---
+
+# Release notes
+
+What changed in each version of Cutgenie, newest first. To update, download the newest **Cutgenie.dmg**, open it and
+drag Cutgenie into Applications (replace the old one when asked). Your projects open as before.
+
+Every technical detail is in the [changelog on GitHub](https://github.com/techzonical/cutgenie/blob/main/CHANGELOG.md).
+
+## 0.1.2 · 5 December 2026
+
+[Download 0.1.2](https://github.com/techzonical/cutgenie/releases/tag/v0.1.2)
+
+- **Big projects export again.** Long projects with many sound clips and layers no longer hang when you export (the
+  file stayed empty and later exports were refused until a restart). For Claude, `render_frame` and `analyze_audio`
+  no longer time out on these projects.
+- **Stop always works.** The Stop button ends an export even when it is stuck, and the new `cancel_export` command
+  lets Claude do the same.
+- **Transparent videos.** ProRes 4444 clips with transparency (an animated sponsor card, for example) now show over
+  the picture on tracks above V1, in the viewer and in exports.
+- **Close project** really closes the last open project. The next launch starts at the project browser.
+- **Project names.** A duplicated or new project is called by its own file name, not the original's name or
+  "Untitled".
+- If you move the open project's file to the Trash in Finder, saving puts it back and tells you so.
+- Spotlight shows only the installed Cutgenie.
+
+## 0.1.1 · 3 December 2026
+
+[Download 0.1.1](https://github.com/techzonical/cutgenie/releases/tag/v0.1.1)
+
+- **Masks for video clips.** Show a clip in a circle or a rounded rectangle with soft edges, and animate it to grow
+  or shrink. The drop shadow follows the shape. *Effects ▸ Mask*, and the `clip_mask` and `clip_key` commands.
+- **Edit with Claude.** Claude Code skills and plugin, and the Cutgenie extension for the Claude app for Mac.
+- **No timestamps needed.** Claude listens to your video (with Whisper, on your Mac) and places titles, zooms and
+  cuts by what you say.
+- Beginner documentation with screenshots for every chapter.
+- New control command `set_zoom` for zooms on the main track.
+- Fix: splitting a clip keeps its keyframes in the right place on both halves.
+- Fix: the `seek` control command now moves the playhead too.
+
+## 0.1.0 · 24 November 2026
+
+[Download 0.1.0](https://github.com/techzonical/cutgenie/releases/tag/v0.1.0)
+
+The first public release.
+
+- Magnetic timeline with any number of video, graphics and sound tracks.
+- Transform, zoom and crop with keyframes and a graph editor.
+- Colour correction, wheels, LUTs and saved looks.
+- Text, shapes, blur areas, builds, behaviours and saved titles.
+- Sound clean-up and loudness matching.
+- Versions, autosave, crash recovery, relink and collect media.
+- Export presets for YouTube, small files, masters and sound only.
+
+## Next
+
+[Architecture →](05-architecture.mdx)

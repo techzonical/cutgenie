@@ -67,6 +67,7 @@ module.exports = {
         { type: 'docSidebar', sidebarId: 'guide', label: 'Docs', position: 'left' },
         { to: '/editing-with-claude/how-it-works', label: '✦ Edit with Claude', position: 'left' },
         { to: '/shortcuts/keyboard-map', label: 'Shortcuts', position: 'left' },
+        { to: '/reference/release-notes', label: 'Release notes', position: 'left' },
         { type: 'search', position: 'right' },
         { href: 'https://techzonical.com', label: 'TechZonical', position: 'right', target: '_self', className: 'tz-home-link', 'aria-label': 'Back to techzonical.com' },
       ],

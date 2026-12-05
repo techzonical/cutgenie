@@ -1,3 +1,6 @@
 {
-  "cleanUrls": true
+  "cleanUrls": true,
+  "redirects": [
+    { "source": "/reference/whats-new", "destination": "https://techzonical.com/apps/cutgenie/docs/reference/release-notes", "permanent": true }
+  ]
 }
