@@ -74,7 +74,7 @@ Common commands for cutgenie_command (args as an object):
 - Blur: add_shape {kind: blur, at, dur} then layer_set {ids, x, y}; follow movement with layer_set {ids, at, x, y} at several times; check frames with cutgenie_render_frame.
 - Sound: set_volume {id, gain_db}, set_fade {id, in, out}, add_audio {path, at}; per track: audio_track {track: A1}, set_eq {band, type: highpass|lowpass|bell|lowshelf|highshelf|notch, freq, gain, q}, set_gate {enabled, threshold, range}, set_comp {enabled, threshold, ratio, makeup}, set_limiter {enabled, ceiling}; analyze_audio, match_loudness {target: -14}.
 - Colour: set_color {clip, exposure, contrast, saturation, temperature, tint} (neutral 0,1,1,0,0), set_wheels {clip, wheel, hue, amount}, set_lut {clip, slot: input|creative, path}, copy_grade {clip} + paste_grade {ids}, save_look/apply_look {name}.
-- Projects: new_project {path, width, height, fps}, open {path}, duplicate_project {path, vertical: true}, restore_version {file}, relink_folder {dir}.
+- Projects: new_project {path, width, height, fps}, open {path}, close_project (save first; only when the person asks), duplicate_project {path, vertical: true}, restore_version {file}, relink_folder {dir}.
 The full list is in the Cutgenie docs (Reference ▸ Control commands).`;
 
 const TOOLS = [

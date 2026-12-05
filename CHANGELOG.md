@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Close project now really closes it when it is the only one open: Cutgenie shows the project browser with nothing
+  open, and the next launch starts there instead of reopening it. New control command `close_project`.
+
 ## 0.1.1
 
 - Documentation: 13 chapters for beginners in `docs/`, with screenshots made by `scripts/make_screenshots.sh`.

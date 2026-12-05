@@ -129,7 +129,7 @@ extension Notification.Name {
             let others = ProjectTabs.paths.filter { $0 != cur.path }
             ProjectTabs.closeTab(cur.path)
             if let next = others.last { _ = await ed.handle(["cmd": "open", "path": next]); ProjectTabs.opened(next) }
-            else { NotificationCenter.default.post(name: .openBrowser, object: nil) }
+            else { _ = await ed.handle(["cmd": "close_project"]); NotificationCenter.default.post(name: .openBrowser, object: nil) }
         }
     }
     static func trash(_ ed: Editor) {
@@ -141,7 +141,7 @@ extension Notification.Name {
             if let next = others.last { _ = await ed.handle(["cmd": "open", "path": next]) }
             NSWorkspace.shared.recycle([cur]) { _, _ in }
             ed.lastMessage = "Moved to the Trash: \(cur.lastPathComponent)"
-            if others.isEmpty { NotificationCenter.default.post(name: .openBrowser, object: nil) }
+            if others.isEmpty { _ = await ed.handle(["cmd": "close_project"]); NotificationCenter.default.post(name: .openBrowser, object: nil) }
         }
     }
     static func relink(_ ed: Editor) {
