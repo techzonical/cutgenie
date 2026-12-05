@@ -9,6 +9,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   export    a 4 s export is written, has picture and sound, and is the right length
   close     closing the project leaves Cutgenie empty, and it opens again
   names     a duplicate and a new project are called by their own file names
+  restore   saving a project whose file was trashed puts it back and says so
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
 Needs: ffmpeg / ffprobe on PATH, and `swift build -c release` done first.
@@ -152,6 +153,8 @@ try:
     dn = json.load(open(dup)).get("name") if rd.get("ok") else None
     rn = ctl("new_project", f"path={new}"); nn = ctl("status").get("project")
     check("names", dn == "Smoke v1.5 copy" and rn.get("ok") is True and nn == "Brand new", f"copy '{dn}', new '{nn}'")
+    os.rename(new, new + ".trashed"); rs = ctl("save")
+    check("restore", rs.get("restored") is True and os.path.exists(new), f"save after the open project's file was removed: {rs.get('restored')}")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)

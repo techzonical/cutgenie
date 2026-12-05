@@ -13,6 +13,8 @@
   transparency now works in the viewer and in exports. Adding a video as a graphic now says to put it on a track as a clip.
 - Fixed: a duplicated project kept the original's name (shown in the title bar), and a new project was always called
   "Untitled". Both are now called by their own file name.
+- If the open project's file is moved to the Trash in Finder, saving puts it back and now says so, instead of
+  bringing it back silently. (Tabs, recent projects and the last-opened project already skip files that are gone.)
 
 ## 0.1.1
 
