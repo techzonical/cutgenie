@@ -9,6 +9,8 @@
   and `analyze_audio` timing out on those projects.
 - Stop now ends an export even when it is stuck, and the new control command `cancel_export` does the same from
   `cutgeniectl` or Claude.
+- Fixed: transparent videos (ProRes 4444 with alpha) on V2 and up covered the whole picture or showed nothing; their
+  transparency now works in the viewer and in exports. Adding a video as a graphic now says to put it on a track as a clip.
 
 ## 0.1.1
 

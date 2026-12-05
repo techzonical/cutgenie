@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage
+import VideoToolbox
 
 // Cutgenie's own video compositor: it receives a frame from EVERY video track (V1 = main storyline, plus one track per
 // upper video track V2, V3, ...) and hands them to the render function from Renderer.build. The frames are requested in
@@ -22,9 +23,36 @@ final class CutgenieInstruction: NSObject, AVVideoCompositionInstructionProtocol
     }
 }
 
+/// Clips with transparency (ProRes 4444) arrive as 4:4:4:4 Y'CbCrA, which Core Image cannot read directly.
+/// They are converted to RGBA (keeping the alpha) with VideoToolbox; every other frame goes straight to Core Image.
+enum AlphaFrames {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var session: VTPixelTransferSession?
+    nonisolated(unsafe) private static var pool: CVPixelBufferPool?
+    nonisolated(unsafe) private static var poolSize = CGSize.zero
+
+    static func image(_ pb: CVPixelBuffer) -> CIImage? {
+        guard CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_4444AYpCbCr16 else { return CIImage(cvPixelBuffer: pb) }
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+        lock.lock(); defer { lock.unlock() }
+        if session == nil { VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session) }
+        if pool == nil || poolSize != CGSize(width: w, height: h) {
+            pool = nil; poolSize = CGSize(width: w, height: h)
+            CVPixelBufferPoolCreate(nil, nil, [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_64RGBAHalf,
+                                               kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h,
+                                               kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()] as CFDictionary, &pool)
+        }
+        var out: CVPixelBuffer?
+        guard let session, let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out,
+              VTPixelTransferSessionTransferImage(session, from: pb, to: out) == noErr else { return nil }
+        // the file's alpha is straight (not premultiplied); Core Image works premultiplied
+        return CIImage(cvPixelBuffer: out, options: [.colorSpace: NSNull()]).premultiplyingAlpha()
+    }
+}
+
 final class CutgenieCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     var sourcePixelBufferAttributes: [String: any Sendable]? {
-        [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange],
+        [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_4444AYpCbCr16],
          kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
     }
     var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] {
@@ -44,7 +72,7 @@ final class CutgenieCompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
         let extent = CGRect(origin: .zero, size: ins.size)
         let main = req.sourceFrame(byTrackID: ins.mainTrack).map { CIImage(cvPixelBuffer: $0) } ?? CIImage(color: .black).cropped(to: extent)
         var upper: [Int: CIImage] = [:]
-        for (lane, id) in ins.laneTracks { if let pb = req.sourceFrame(byTrackID: id) { upper[lane] = CIImage(cvPixelBuffer: pb) } }
+        for (lane, id) in ins.laneTracks { if let pb = req.sourceFrame(byTrackID: id) { upper[lane] = AlphaFrames.image(pb) } }
         LastFrame.store(req.compositionTime.seconds, main, upper, ins)
         let img = ins.render(req.compositionTime.seconds, main, upper)
         ins.context.render(img.cropped(to: extent), to: out)
