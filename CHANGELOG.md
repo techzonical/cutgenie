@@ -4,6 +4,11 @@
 
 - Close project now really closes it when it is the only one open: Cutgenie shows the project browser with nothing
   open, and the next launch starts there instead of reopening it. New control command `close_project`.
+- Fixed: export hung for ever (0-byte file, later exports refused) on big projects with many sound clips and layers.
+  Drawing the waveforms of every sound file used up the threads export needed. The same fix stops `render_frame`
+  and `analyze_audio` timing out on those projects.
+- Stop now ends an export even when it is stuck, and the new control command `cancel_export` does the same from
+  `cutgeniectl` or Claude.
 
 ## 0.1.1
 

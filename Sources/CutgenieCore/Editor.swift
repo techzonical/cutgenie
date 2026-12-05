@@ -2127,7 +2127,7 @@ public final class Editor: ObservableObject {
         case "analyze_audio":
             // integrated loudness (LUFS, ITU-R BS.1770) and sample peak of the processed sound; optional from= to= seconds
             let b = try need(built, "no project open")
-            let r = try await Task.detached { try Loudness.measure(b, from: c["from"] as? Double, to: c["to"] as? Double) }.value
+            let r = try await Blocking.run { try Loudness.measure(b, from: c["from"] as? Double, to: c["to"] as? Double) }
             lastLoudness = LoudnessResult(lufs: r.lufs, peakDb: r.peakDb)
             return ["lufs": (r.lufs * 10).rounded() / 10, "peak_db": (r.peakDb * 10).rounded() / 10, "seconds": r.seconds]
         case "match_loudness":
@@ -2137,13 +2137,13 @@ public final class Editor: ObservableObject {
             let base = project
             var last = 0.0
             for _ in 0..<3 {
-                let r = try await Task.detached { try Loudness.measure(b, from: c["from"] as? Double, to: c["to"] as? Double) }.value
+                let r = try await Blocking.run { try Loudness.measure(b, from: c["from"] as? Double, to: c["to"] as? Double) }
                 last = r.lufs
                 if abs(r.lufs - target) < 0.2 { break }
                 var ch = chain(for: "A1"); ch.outputGainDb += target - r.lufs; ch.targetLUFS = target
                 project.audioChain = ch; b.audioStore.set(ch)
             }
-            let r = try await Task.detached { try Loudness.measure(b, from: c["from"] as? Double, to: c["to"] as? Double) }.value
+            let r = try await Blocking.run { try Loudness.measure(b, from: c["from"] as? Double, to: c["to"] as? Double) }
             lastLoudness = LoudnessResult(lufs: r.lufs, peakDb: r.peakDb)
             if base != project { undoStack.append(base); redoStack = [] }
             _ = last
@@ -3402,6 +3402,11 @@ public final class Editor: ObservableObject {
             let out = URL(fileURLWithPath: ((try need(str(c, "out"), "out")) as NSString).expandingTildeInPath)
             try await Renderer.renderFrame(b, at: try need(num(c, "time"), "time"), to: out)
             return ["file": out.path]
+        case "cancel_export":
+            // stops a running export (the half-written file is removed)
+            guard exportProgress != nil else { return ["running": false] }
+            cancelExport()
+            return ["running": true, "cancelling": true]
         case "export":
             // out= [container=mp4|mov|m4v|m4a|wav] [codec=h264|hevc|prores422lt|prores422|prores422hq|prores4444] [mbps=] [width= height=]
             // [audio=aac|pcm] [kbps=] [from= to=] [overwrite=true]

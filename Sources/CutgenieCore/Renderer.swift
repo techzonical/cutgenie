@@ -768,15 +768,17 @@ public enum Renderer {
         let lead = min(t, 2.0)
         reader.timeRange = CMTimeRange(start: CMTime(seconds: t - lead, preferredTimescale: 6000), duration: CMTime(seconds: min(lead + 0.25, max(0.05, b.duration - (t - lead))), preferredTimescale: 6000))
         guard reader.startReading() else { throw RenderError.message("read failed: \(reader.error?.localizedDescription ?? "?")") }
-        var chosen: CVPixelBuffer?
-        while let sb = out.copyNextSampleBuffer() {
-            guard let b = CMSampleBufferGetImageBuffer(sb) else { continue }
-            chosen = b
-            if CMSampleBufferGetPresentationTimeStamp(sb).seconds >= t - 0.0005 { break }
+        try await Blocking.run {
+            var chosen: CVPixelBuffer?
+            while let sb = out.copyNextSampleBuffer() {
+                guard let b = CMSampleBufferGetImageBuffer(sb) else { continue }
+                chosen = b
+                if CMSampleBufferGetPresentationTimeStamp(sb).seconds >= t - 0.0005 { break }
+            }
+            reader.cancelReading()
+            guard let pb = chosen else { throw RenderError.message("no picture at \(t) s (gap on the timeline?)") }
+            try writePNG(pb, to: url)
         }
-        guard let pb = chosen else { throw RenderError.message("no picture at \(t) s (gap on the timeline?)") }
-        try writePNG(pb, to: url)
-        reader.cancelReading()
     }
 
     public static func export(_ b: Built, to url: URL, codec: String, overwrite: Bool, bitrateMbps: Double = 24) async throws {
@@ -868,6 +870,12 @@ public enum Renderer {
         let stop = Stop()
         let dbg = ProcessInfo.processInfo.environment["CUTGENIE_AUDDBG"] != nil
         nonisolated(unsafe) var lastT = -1.0
+        // Stop must work even while a read is stuck waiting: cancelling the reader makes copyNextSampleBuffer return
+        let watch = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "cutgenie.export.watch"))
+        watch.schedule(deadline: .now() + 0.25, repeating: 0.25)
+        watch.setEventHandler { if !stop.flag, cancelled?() == true { stop.flag = true; reader.cancelReading() } }
+        watch.resume()
+        defer { watch.cancel() }
 
         func pump(_ input: AVAssetWriterInput, _ next: @escaping () -> CMSampleBuffer?, tag709: Bool, reports: Bool) async {
             await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in
