@@ -8,6 +8,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   text      a text layer can be added
   export    a 4 s export is written, has picture and sound, and is the right length
   close     closing the project leaves Cutgenie empty, and it opens again
+  names     a duplicate and a new project are called by their own file names
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
 Needs: ffmpeg / ffprobe on PATH, and `swift build -c release` done first.
@@ -21,9 +22,11 @@ PORT = "7879"
 WORK = tempfile.mkdtemp(prefix="cutgenie-smoke-")
 env = dict(os.environ, CUTGENIE_PORT=PORT, CUTGENIE_AWAKE="1")
 fails = []
+ran = []
 
 
 def check(name, ok, detail=""):
+    ran.append(name)
     print(f"{'PASS' if ok else 'FAIL'}  {name:8s} {detail}")
     if not ok:
         fails.append(name)
@@ -144,9 +147,14 @@ try:
     r2 = ctl("open", f"path={proj}"); st2 = ctl("status")
     check("close", r.get("ok") is True and st.get("path") == "" and st.get("clips") == 0 and r2.get("ok") is True and st2.get("clips") == 3,
           f"after close: {st.get('clips')} clips, path '{st.get('path')}'; reopened: {st2.get('clips')} clips")
+    dup = os.path.join(WORK, "Smoke v1.5 copy.cutgenie.json"); new = os.path.join(WORK, "Brand new.cutgenie.json")
+    rd = ctl("duplicate_project", f"path={dup}")
+    dn = json.load(open(dup)).get("name") if rd.get("ok") else None
+    rn = ctl("new_project", f"path={new}"); nn = ctl("status").get("project")
+    check("names", dn == "Smoke v1.5 copy" and rn.get("ok") is True and nn == "Brand new", f"copy '{dn}', new '{nn}'")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)
 
-print(f"\n{6 - len(fails)} of 6 smoke checks passed  (files in {WORK})")
+print(f"\n{len(ran) - len(fails)} of {len(ran)} smoke checks passed  (files in {WORK})")
 sys.exit(1 if fails else 0)
