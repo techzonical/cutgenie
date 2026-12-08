@@ -308,7 +308,22 @@ public enum Renderer {
             _ = at
             videoEnd = end
         }
-        for c in p.clips.sorted(by: { $0.offset < $1.offset }) {
+        // a gap between two V1 clips shorter than half a frame can't be meant (it can't even be seen on the timeline), but it
+        // would play as a blank flash: the clip before it is stretched to meet the next one (if its file has the picture)
+        let v1 = p.clips.sorted(by: { $0.offset < $1.offset })
+        let halfFrame = 0.5 / max(p.settings.fps, 1)
+        var stretched: [String: Double] = [:]          // clip id -> duration used (grade and zoom follow it into the closed gap)
+        for (ci, c0) in v1.enumerated() {
+            var c = c0
+            if ci + 1 < v1.count {
+                let gap = v1[ci + 1].offset - (c.offset + c.duration)
+                if gap > 0.00005 && gap < halfFrame,
+                   let a = try? open(c.asset, for: c.id), let v = await Renderer.tracks(a, .video).first,
+                   let r = try? await v.load(.timeRange),
+                   c.sourceIn + (c.duration + gap) * c.sp <= r.end.seconds + 0.0001 {
+                    c.duration += gap; stretched[c.id] = c.duration
+                }
+            }
             guard let asset = try open(c.asset, for: c.id) else { continue }
             if fix2020[c.asset] == nil, let v = await Renderer.tracks(asset, .video).first,
                let fd = try await v.load(.formatDescriptions).first {
@@ -420,7 +435,7 @@ public enum Renderer {
             // so the chain must treat it as HLG too (the final conversion then brings it back to the project's output space).
             let anyHLG = fix2020.values.contains(true)
             let auto = (fix2020[c.asset] ?? false) || anyHLG ? "rec2020hlg" : "rec709"
-            clips.append(ClipSnap(offset: c.offset, duration: c.duration, color: c.color, fix2020: fix2020[c.asset] ?? false, autoSpace: auto,
+            clips.append(ClipSnap(offset: c.offset, duration: stretched[c.id] ?? c.duration, color: c.color, fix2020: fix2020[c.asset] ?? false, autoSpace: auto,
                                   luts: try loadLUTs(c.color, project: p, base: base, clip: c.id), off: c.disabled == true, motion: c.motion ?? [], orient: orient[c.asset] ?? .identity, zoom: c.zoom ?? [], anchor: c.zoomAnchor ?? [0, 0], id: c.id))
         }
         for c in ups where c.disabled != true {
@@ -440,7 +455,7 @@ public enum Renderer {
             AdjStore.Snap(o: o, luts: try loadLUTs(o.adjust!, project: p, base: base, clip: o.id)) })
         let overlayStore = OverlayStore((p.overlays ?? []).filter { $0.adjust == nil && $0.disabled != true }.compactMap { o in
             p.layerPath(o, base: base).map { OverlayRender.Snap(o: o, path: $0) } }.sorted { $0.o.lane < $1.o.lane })
-        let clipRanges = p.clips.filter { (fix2020[$0.asset] != nil) }.map { ($0.offset, $0.offset + $0.duration) }
+        let clipRanges = p.clips.filter { (fix2020[$0.asset] != nil) }.map { ($0.offset, $0.offset + (stretched[$0.id] ?? $0.duration)) }
         let titles: [TitleSnap] = p.titles.compactMap { lt in
             LowerThirdImage.make(lt, width: W, height: H).map { TitleSnap(at: lt.at, duration: lt.duration, image: $0) }
         }

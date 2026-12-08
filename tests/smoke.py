@@ -11,6 +11,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   names     a duplicate and a new project are called by their own file names
   restore   saving a project whose file was trashed puts it back and says so
   cutclick  the sound has no click at a cut between two clips
+  hairline  a gap shorter than half a frame between two clips plays as no gap (no blank frame)
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
 Needs: ffmpeg / ffprobe on PATH, and `swift build -c release` done first.
@@ -163,6 +164,19 @@ try:
     check("names", dn == "Smoke v1.5 copy" and rn.get("ok") is True and nn == "Brand new", f"copy '{dn}', new '{nn}'")
     os.rename(new, new + ".trashed"); rs = ctl("save")
     check("restore", rs.get("restored") is True and os.path.exists(new), f"save after the open project's file was removed: {rs.get('restored')}")
+    # two clips 10 ms apart (less than half a frame at 30 fps): the frame at the join must not be blank
+    hp = os.path.join(WORK, "hairline.cutgenie.json")
+    json.dump({"version": 1, "name": "hairline", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}],
+               "clips": [clip(1, "a", 0, 3, 0), clip(2, "b", 0, 3, 3.010)],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(hp, "w"))
+    ctl("open", f"path={hp}")
+    ho = os.path.join(WORK, "hairline.mp4")
+    ctl("export", f"out={ho}", "from=2.8", "to=3.2", "codec=h264", "mbps=8", "overwrite=true")
+    lum = []
+    if os.path.exists(ho):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", ho, "-vf", "scale=16:9,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
+        lum = [sum(raw[i:i + 144]) / 144 for i in range(0, len(raw) - 143, 144)]
+    check("hairline", len(lum) >= 10 and min(lum) > 20, f"{len(lum)} frames, darkest {min(lum, default=0):.0f}")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)

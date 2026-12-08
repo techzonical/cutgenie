@@ -6,6 +6,8 @@
   fade (6 ms) on each side, too short to hear as a fade.
 - Fixed: clips that meet on the timeline now meet exactly when the timeline is built for playback and export (start
   and length were rounded separately, which could leave a sliver of a frame empty).
+- Fixed: a gap between two clips shorter than half a frame (too small to see on the timeline) no longer plays or
+  exports as a blank flash; the clip before it simply runs on to meet the next one. Project files are not changed.
 - New export progress bar: wider, with an amber gradient (static, so it costs nothing), the file name, and time left.
   Exports from `cutgeniectl` and Claude now show their file name and the "Exported · Show" note too.
 - Closing the last project shows a clean start screen (new, open, recent projects) instead of an empty editor with
