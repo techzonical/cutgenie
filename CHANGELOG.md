@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (26.1.3)
+## 26.1.3 (9 December 2026)
+
+- Versions now read year.feature.fix. Earlier releases renamed: 0.1.0 → 26.1.0, 0.1.1 → 26.1.1, 0.1.2 → 26.1.2.
 
 - Fixed: a cut in the sound clicked or jumped in level. Every cut between two clips on the main track now gets a tiny
   fade (6 ms) on each side, too short to hear as a fade.
@@ -17,7 +19,8 @@
 - Closing the last project shows a clean start screen (new, open, recent projects) instead of an empty editor with
   offline media. The start screen is also what Cutgenie shows when it starts with nothing to reopen.
 - Project tabs: every tab has a close button, the open one too, and it is easy to hit (it no longer selects the tab).
-## 0.1.2
+
+## 26.1.2 (was 0.1.2)
 
 - Close project now really closes it when it is the only one open: Cutgenie shows the project browser with nothing
   open, and the next launch starts there instead of reopening it. New control command `close_project`.
@@ -34,7 +37,7 @@
   bringing it back silently. (Tabs, recent projects and the last-opened project already skip files that are gone.)
 - Spotlight shows only the installed Cutgenie, not the build copies.
 
-## 0.1.1
+## 26.1.1 (was 0.1.1)
 
 - Documentation: 13 chapters for beginners in `docs/`, with screenshots made by `scripts/make_screenshots.sh`.
 - Claude Code skills (`skills/`) and plugin (`.claude-plugin/`) for editing by asking Claude.
@@ -49,7 +52,7 @@
 - New control command `set_zoom` (main-track zoom keyframes); testing aids `ui_size`, `ui_sections`, `ui_split`.
 - Fix: `seek` now moves the playhead as well as the picture.
 
-## 0.1.0 (first public release)
+## 26.1.0 (was 0.1.0, first public release)
 
 - Timeline editing: magnetic main track, multiple video / graphics / sound tracks, blade, trim, roll, slip, slide,
   groups, markers, snapping, sync by sound.

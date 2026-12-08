@@ -12,9 +12,30 @@ drag Cutgenie into Applications (replace the old one when asked). Your projects 
 
 Every technical detail is in the [changelog on GitHub](https://github.com/techzonical/cutgenie/blob/main/CHANGELOG.md).
 
-## 0.1.2 · 5 December 2026
+## Version numbers
 
-[Download 0.1.2](https://github.com/techzonical/cutgenie/releases/tag/v0.1.2)
+From 26.1.3 on, Cutgenie versions read **year.feature.fix**: 26 is 2026, the middle number goes up with each release
+that adds features, and the last with each bug-fix release. Earlier releases have been renamed to match: 0.1.0 is now
+26.1.0, 0.1.1 is 26.1.1 and 0.1.2 is 26.1.2 (their downloads are unchanged).
+
+## 26.1.3 · 9 December 2026
+
+[Download 26.1.3](https://github.com/techzonical/cutgenie/releases/tag/v26.1.3)
+
+- **No more blank flash between clips.** Clips that touch on the timeline now meet exactly in playback and export, and
+  a gap too small to see (less than half a frame) plays as no gap.
+- **Edits stay on whole frames.** Trimming, changing speed, ripple delete and moving clips can no longer leave a
+  hairline gap between two clips.
+- **Tiny gaps are shown.** A gap shorter than a frame gets a small red mark on the timeline, and **File ▸ Close tiny
+  gaps** closes them all at once.
+- **No click in the sound at a cut.** Each cut gets a tiny fade on both sides, too short to hear as a fade.
+- **New export progress bar:** wider, with the file name, an amber bar, the percentage, the time left and a Stop button.
+- **Closing a project** now shows a clean start screen with New, Open and your recent projects.
+- **Every project tab has a close button**, the open one too, and it's easier to hit.
+
+## 26.1.2 · 5 December 2026
+
+[Download 26.1.2](https://github.com/techzonical/cutgenie/releases/tag/v0.1.2) (first published as 0.1.2)
 
 - **Big projects export again.** Long projects with many sound clips and layers no longer hang when you export (the
   file stayed empty and later exports were refused until a restart). For Claude, `render_frame` and `analyze_audio`
@@ -29,9 +50,9 @@ Every technical detail is in the [changelog on GitHub](https://github.com/techzo
 - If you move the open project's file to the Trash in Finder, saving puts it back and tells you so.
 - Spotlight shows only the installed Cutgenie.
 
-## 0.1.1 · 3 December 2026
+## 26.1.1 · 3 December 2026
 
-[Download 0.1.1](https://github.com/techzonical/cutgenie/releases/tag/v0.1.1)
+[Download 26.1.1](https://github.com/techzonical/cutgenie/releases/tag/v0.1.1) (first published as 0.1.1)
 
 - **Masks for video clips.** Show a clip in a circle or a rounded rectangle with soft edges, and animate it to grow
   or shrink. The drop shadow follows the shape. *Effects ▸ Mask*, and the `clip_mask` and `clip_key` commands.
@@ -43,9 +64,9 @@ Every technical detail is in the [changelog on GitHub](https://github.com/techzo
 - Fix: splitting a clip keeps its keyframes in the right place on both halves.
 - Fix: the `seek` control command now moves the playhead too.
 
-## 0.1.0 · 24 November 2026
+## 26.1.0 · 24 November 2026
 
-[Download 0.1.0](https://github.com/techzonical/cutgenie/releases/tag/v0.1.0)
+[Download 26.1.0](https://github.com/techzonical/cutgenie/releases/tag/v0.1.0) (first published as 0.1.0)
 
 The first public release.
 
