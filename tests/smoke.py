@@ -10,6 +10,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   close     closing the project leaves Cutgenie empty, and it opens again
   names     a duplicate and a new project are called by their own file names
   restore   saving a project whose file was trashed puts it back and says so
+  cutclick  the sound has no click at a cut between two clips
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
 Needs: ffmpeg / ffprobe on PATH, and `swift build -c release` done first.
@@ -82,7 +83,7 @@ def clip(i, asset, src_in, dur, off):
 proj = os.path.join(WORK, "smoke.cutgenie.json")
 json.dump({"version": 1, "name": "smoke", "titles": [],
            "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}, {"id": "h", "path": hlg}],
-           "clips": [clip(1, "a", 0, 3, 0), clip(2, "b", 1, 3, 3), clip(3, "h", 0, 3, 6)],
+           "clips": [clip(1, "a", 0, 3, 0), clip(2, "b", 1.0006, 3, 3), clip(3, "h", 0, 3, 6)],
            "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(proj, "w"))
 
 for p in port_pids():
@@ -143,6 +144,13 @@ try:
     streams = probe(out, "stream=codec_type") if os.path.exists(out) else []
     check("export", r.get("ok") is True and abs(dur - 4) < 0.15 and "video" in streams and "audio" in streams,
           f"{dur:.2f} s, streams {', '.join(streams) or 'none'}")
+    # the cut between the two tones (440 Hz into 880 Hz) must not click: the biggest step between two samples stays
+    # close to the tone's own (a hard splice jumps by up to the full height of the wave)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", out, "-ac", "1", "-f", "f32le", "-ar", "48000", "-"], capture_output=True).stdout if os.path.exists(out) else b""
+    import array
+    smp = array.array("f"); smp.frombytes(raw[: len(raw) // 4 * 4])
+    jump = max((abs(smp[i] - smp[i - 1]) for i in range(480, len(smp) - 480)), default=1)   # not the export's own first / last 10 ms
+    check("cutclick", len(smp) > 48000 and jump < 0.05, f"largest step between samples {jump:.3f}")
     ctl("save")
     r = ctl("close_project"); st = ctl("status")
     r2 = ctl("open", f"path={proj}"); st2 = ctl("status")

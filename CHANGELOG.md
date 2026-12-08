@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (26.1.3)
+
+- Fixed: a cut in the sound clicked or jumped in level. Every cut between two clips on the main track now gets a tiny
+  fade (6 ms) on each side, too short to hear as a fade.
+- Fixed: clips that meet on the timeline now meet exactly when the timeline is built for playback and export (start
+  and length were rounded separately, which could leave a sliver of a frame empty).
+- New export progress bar: wider, with an amber gradient (static, so it costs nothing), the file name, and time left.
+  Exports from `cutgeniectl` and Claude now show their file name and the "Exported · Show" note too.
+- Closing the last project shows a clean start screen (new, open, recent projects) instead of an empty editor with
+  offline media. The start screen is also what Cutgenie shows when it starts with nothing to reopen.
+- Project tabs: every tab has a close button, the open one too, and it is easy to hit (it no longer selects the tab).
 ## 0.1.2
 
 - Close project now really closes it when it is the only one open: Cutgenie shows the project browser with nothing

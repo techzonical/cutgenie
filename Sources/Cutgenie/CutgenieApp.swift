@@ -90,7 +90,8 @@ struct CutgenieApp: App {
         }
         // the main Cutgenie reopens the project it last had open (test copies on other ports start empty)
         if port == 7878, let last = UserDefaults.standard.string(forKey: "lastProject"), FileManager.default.fileExists(atPath: last) {
-            Task { @MainActor in if ed.projectURL == nil { _ = await ed.handle(["cmd": "open", "path": last]) } }
+            ed.reopening = true
+            Task { @MainActor in if ed.projectURL == nil { _ = await ed.handle(["cmd": "open", "path": last]) }; ed.reopening = false }
         }
         do {
             let ed = editor

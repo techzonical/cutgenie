@@ -203,10 +203,38 @@ public enum Renderer {
     /// A1 clip volume segments for the audio processor
     static func a1Volume(_ p: Project) -> [AudioStore.VolSeg] {
         let mute = (p.hiddenTracks ?? []).contains("A1")
-        return p.clips.filter { $0.audioDetached != true }.map { c in
-            AudioStore.VolSeg(offset: c.offset, duration: c.duration, gain: mute || c.disabled == true ? -96 : c.audio.gainDb, keys: mute || c.disabled == true ? nil : (c.audio.keys?.isEmpty == false ? c.audio.keys : nil),
-                              fadeIn: c.audio.fadeIn, fadeOut: c.audio.fadeOut)
+        let cs = p.clips.filter { $0.audioDetached != true }.sorted { $0.offset < $1.offset }
+        // a cut between two clips joins two different waves: a tiny fade on each side (6 ms, too short to hear as a fade)
+        // takes away the click / sudden jump. Not where the sound simply carries on (a blade cut left in place).
+        let edge = 0.006
+        func src(_ c: Clip) -> (String, Double) { (c.audioSource?.asset ?? c.asset, c.audioSource?.sourceIn ?? c.sourceIn) }
+        func joins(_ a: Clip, _ b: Clip) -> Bool { abs(b.offset - (a.offset + a.duration)) < 0.0005 }
+        func continuous(_ a: Clip, _ b: Clip) -> Bool {
+            let (aa, ai) = src(a), (ba, bi) = src(b)
+            return aa == ba && abs(a.sp - 1) < 0.0001 && abs(b.sp - 1) < 0.0001 && abs(bi - (ai + a.duration)) < 0.0005
         }
+        return cs.indices.map { i in
+            let c = cs[i]
+            var fi = c.audio.fadeIn, fo = c.audio.fadeOut
+            if i > 0, joins(cs[i - 1], c), !continuous(cs[i - 1], c), (fi ?? 0) < edge { fi = edge }
+            if i + 1 < cs.count, joins(c, cs[i + 1]), !continuous(c, cs[i + 1]), (fo ?? 0) < edge { fo = edge }
+            if c.duration < edge * 4 { fi = c.audio.fadeIn; fo = c.audio.fadeOut }
+            return AudioStore.VolSeg(offset: c.offset, duration: c.duration, gain: mute || c.disabled == true ? -96 : c.audio.gainDb, keys: mute || c.disabled == true ? nil : (c.audio.keys?.isEmpty == false ? c.audio.keys : nil),
+                              fadeIn: fi, fadeOut: fo)
+        }
+    }
+
+    /// a timeline time as an exact tick (1/6000 s). Start and end of every clip go through this, and a clip's length is
+    /// end tick minus start tick, so a clip that ends where the next one starts meets it exactly: rounding start and length
+    /// separately left gaps of a tick, and a frame that fell in one came out blank (and the sound clicked)
+    static func tick(_ s: Double) -> CMTime { CMTime(value: CMTimeValue((s * 6000).rounded()), timescale: 6000) }
+    static func span(_ offset: Double, _ duration: Double) -> CMTimeRange {
+        let a = tick(offset); return CMTimeRange(start: a, end: tick(offset + duration))
+    }
+    /// what part of the source fills a timeline span: the same length (times the speed), from sourceIn
+    static func source(_ sourceIn: Double, _ shown: CMTimeRange, speed: Double) -> CMTimeRange {
+        let d = abs(speed - 1) < 0.0001 ? shown.duration : CMTime(seconds: shown.duration.seconds * speed, preferredTimescale: 6000)
+        return CMTimeRange(start: tick(sourceIn), duration: d)
     }
 
     public static func build(_ p: Project, base: URL?, scale: Double = 1) async throws -> Built {
@@ -271,9 +299,9 @@ public enum Renderer {
             var pos = videoEnd
             while end - pos > 0.001 {
                 let len = min(end - pos, blackRange.duration.seconds)
+                let sp = Renderer.span(pos, len)
                 do {
-                    try vTrack.insertTimeRange(CMTimeRange(start: blackRange.start, duration: CMTime(seconds: len, preferredTimescale: 6000)),
-                                               of: bt, at: CMTime(seconds: pos, preferredTimescale: 6000))
+                    try vTrack.insertTimeRange(CMTimeRange(start: blackRange.start, duration: sp.duration), of: bt, at: sp.start)
                 } catch { FillerDebug.message = "insert at \(pos): \(error)"; break }
                 pos += len
             }
@@ -287,11 +315,11 @@ public enum Renderer {
                 let m = CMFormatDescriptionGetExtension(fd, extensionKey: kCMFormatDescriptionExtension_YCbCrMatrix) as? String
                 fix2020[c.asset] = (m == (kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String))
             }
-            let range = CMTimeRange(start: CMTime(seconds: c.sourceIn, preferredTimescale: 6000),
-                                    duration: CMTime(seconds: c.duration * c.sp, preferredTimescale: 6000))
-            let speedRange = CMTimeRange(start: CMTime(seconds: c.offset, preferredTimescale: 6000), duration: CMTime(seconds: c.duration * c.sp, preferredTimescale: 6000))
-            let shown = CMTime(seconds: c.duration, preferredTimescale: 6000)
-            let at = CMTime(seconds: c.offset, preferredTimescale: 6000)
+            let place = Renderer.span(c.offset, c.duration)
+            let range = Renderer.source(c.sourceIn, place, speed: c.sp)
+            let speedRange = CMTimeRange(start: place.start, duration: range.duration)
+            let shown = place.duration
+            let at = place.start
             if let v = await Renderer.tracks(asset, .video).first {
                 fill(to: c.offset)
                 try vTrack.insertTimeRange(range, of: v, at: at)
@@ -300,8 +328,7 @@ public enum Renderer {
                 await readOrient(c.asset, v)
             }
             let audioAsset = (try c.audioSource.map { try open($0.asset, for: c.id) } ?? asset) ?? asset
-            let audioRange = CMTimeRange(start: CMTime(seconds: c.audioSource?.sourceIn ?? c.sourceIn, preferredTimescale: 6000),
-                                         duration: CMTime(seconds: c.duration * c.sp, preferredTimescale: 6000))
+            let audioRange = Renderer.source(c.audioSource?.sourceIn ?? c.sourceIn, place, speed: c.sp)
             if c.audioDetached != true, let a = await Renderer.tracks(audioAsset, .audio).first, let at2 = await a1Track(for: a) {
                 try at2.insertTimeRange(audioRange, of: a, at: at)
                 if abs(c.sp - 1) > 0.0001 { at2.scaleTimeRange(speedRange, toDuration: shown) }
@@ -339,8 +366,8 @@ public enum Renderer {
                 laneEnd = max(laneEnd, a.offset + a.duration)
                 guard let srcAsset = try open(a.asset, for: a.id), let src = await Renderer.tracks(srcAsset, .audio).first else { continue }
                 let d = min(a.duration, endT - a.offset)
-                try tr.insertTimeRange(CMTimeRange(start: CMTime(seconds: a.sourceIn, preferredTimescale: 6000), duration: CMTime(seconds: d, preferredTimescale: 6000)),
-                                       of: src, at: CMTime(seconds: a.offset, preferredTimescale: 6000))
+                let place = Renderer.span(a.offset, d)
+                try tr.insertTimeRange(Renderer.source(a.sourceIn, place, speed: 1), of: src, at: place.start)
                 // muted track, or the sound of a clip on a video track whose sound is switched off (track header speaker)
                 let vl = (a.link ?? a.syncWith).flatMap { id in (p.upperClips ?? []).first { $0.id == id }?.lane }
                 let muted = a.disabled == true || hidden.contains("A\(a.lane)") || vl.map { hidden.contains("V\($0 + 1) SOUND") } == true
@@ -364,20 +391,23 @@ public enum Renderer {
             let apr = at.map { AVMutableAudioMixInputParameters(track: $0) }
             for c in ups.filter({ ($0.lane ?? 1) == lane }).sorted(by: { $0.offset < $1.offset }) {
                 guard let asset = try open(c.asset, for: c.id) else { continue }
-                let start = CMTime(seconds: c.offset, preferredTimescale: 6000)
+                let place = Renderer.span(c.offset, c.duration)
+                let start = place.start
+                let srcR = Renderer.source(c.sourceIn, place, speed: c.sp)
                 if let v = await Renderer.tracks(asset, .video).first {
                     await readOrient(c.asset, v)
                     if fix2020[c.asset] == nil, let fd = try await v.load(.formatDescriptions).first {
                         let m = CMFormatDescriptionGetExtension(fd, extensionKey: kCMFormatDescriptionExtension_YCbCrMatrix) as? String
                         fix2020[c.asset] = (m == (kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String))
                     }
-                    try vt.insertTimeRange(CMTimeRange(start: CMTime(seconds: c.sourceIn, preferredTimescale: 6000), duration: CMTime(seconds: c.duration * c.sp, preferredTimescale: 6000)), of: v, at: start)
-                    if abs(c.sp - 1) > 0.0001 { vt.scaleTimeRange(CMTimeRange(start: start, duration: CMTime(seconds: c.duration * c.sp, preferredTimescale: 6000)), toDuration: CMTime(seconds: c.duration, preferredTimescale: 6000)) }
+                    try vt.insertTimeRange(srcR, of: v, at: start)
+                    if abs(c.sp - 1) > 0.0001 { vt.scaleTimeRange(CMTimeRange(start: start, duration: srcR.duration), toDuration: place.duration) }
                 }
                 let aAsset = (try c.audioSource.map { try open($0.asset, for: c.id) } ?? asset) ?? asset
                 if c.audioDetached != true, let a = await Renderer.tracks(aAsset, .audio).first, let at, let apr {
-                    try at.insertTimeRange(CMTimeRange(start: CMTime(seconds: c.audioSource?.sourceIn ?? c.sourceIn, preferredTimescale: 6000), duration: CMTime(seconds: c.duration * c.sp, preferredTimescale: 6000)), of: a, at: start)
-                    if abs(c.sp - 1) > 0.0001 { at.scaleTimeRange(CMTimeRange(start: start, duration: CMTime(seconds: c.duration * c.sp, preferredTimescale: 6000)), toDuration: CMTime(seconds: c.duration, preferredTimescale: 6000)) }
+                    let aR = Renderer.source(c.audioSource?.sourceIn ?? c.sourceIn, place, speed: c.sp)
+                    try at.insertTimeRange(aR, of: a, at: start)
+                    if abs(c.sp - 1) > 0.0001 { at.scaleTimeRange(CMTimeRange(start: start, duration: aR.duration), toDuration: place.duration) }
                     Renderer.volume(apr, offset: c.offset, duration: c.duration, gain: c.disabled == true ? -96 : c.audio.gainDb, keys: c.audio.keys, fadeIn: c.audio.fadeIn, fadeOut: c.audio.fadeOut)
                 }
             }

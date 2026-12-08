@@ -890,6 +890,10 @@ public final class Editor: ObservableObject {
     @Published public var audioTrack = "A1"
     /// export in progress: 0...1, nil = none
     @Published public var exportProgress: Double?
+    /// true while the last project reopens at launch (so the start screen does not flash first)
+    @Published public var reopening = false
+    /// when the running export started (for the time left)
+    public var exportStarted: Date?
     @Published public var exportingName: String?
     @Published public var lastExport: URL?
     let exportStop = Stop()
@@ -938,8 +942,10 @@ public final class Editor: ObservableObject {
     }
     public func runExport(_ b: Built, to out: URL, options o: ExportOptions, overwrite: Bool) async throws {
         guard exportProgress == nil else { throw RenderError.message("an export is already running") }
-        exportStop.flag = false; exportProgress = 0
-        defer { exportProgress = nil }
+        exportStop.flag = false; exportProgress = 0; exportStarted = Date()
+        // the name shows on the progress card for every export (the Export window, cutgeniectl, Claude)
+        exportingName = out.lastPathComponent; lastExport = nil
+        defer { exportProgress = nil; exportingName = nil }
         let stop = exportStop
         var last = 0.0
         try await Renderer.export(b, to: out, options: o, overwrite: overwrite, progress: { p in
@@ -947,6 +953,7 @@ public final class Editor: ObservableObject {
             last = p
             Task { @MainActor [weak self] in if self?.exportProgress != nil { self?.exportProgress = p } }
         }, cancelled: { stop.flag })
+        lastExport = out          // the "Exported · Show" note, for cutgeniectl / Claude exports too
     }
     /// a grade copied with Copy grade (Color panel), waiting to be pasted
     @Published public var gradeClipboard: SavedLook?

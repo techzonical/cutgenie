@@ -257,8 +257,15 @@ struct ExportView: View {
     var footer: some View {
         HStack(spacing: 12) {
             if let p = editor.exportProgress {
-                ProgressView(value: p).frame(maxWidth: .infinity)
-                Text("\(Int(p * 100)) %").font(.system(size: 11).monospacedDigit()).frame(width: 40)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text("Exporting \(editor.exportingName ?? "")").font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 6)
+                        if let eta = ExportETA.text(progress: p, since: editor.exportStarted) { Text(eta).font(.system(size: 11)).foregroundStyle(.secondary) }
+                        Text("\(Int(p * 100)) %").font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(Brand.accent)
+                    }
+                    ExportBar(value: p, height: 8)
+                }.frame(maxWidth: .infinity)
                 Button("Stop") { editor.cancelExport() }
                 Button("Keep editing") { close() }.keyboardShortcut(.defaultAction)
                     .help("Close this window; the export carries on and its progress shows above the viewer")
