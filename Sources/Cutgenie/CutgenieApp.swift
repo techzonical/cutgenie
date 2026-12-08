@@ -45,6 +45,10 @@ struct CutgenieApp: App {
                 Divider()
                 Button("Relink media…") { ProjectActions.relink(editor) }
                 Button("Collect media…") { ProjectActions.collect(editor) }
+                Button("Close tiny gaps") {
+                    Task { let r = await editor.handle(["cmd": "close_gaps"]); let n = r["closed"] as? Int ?? 0
+                        editor.lastMessage = n == 0 ? "No tiny gaps between clips" : "Closed \(n) tiny gap\(n == 1 ? "" : "s") between clips" }
+                }
                 Divider()
                 Button("Close project") { ProjectActions.close(editor) }.keyboardShortcut("w", modifiers: [.command, .shift])
                 Button("Move project to Trash…") { ProjectActions.trash(editor) }

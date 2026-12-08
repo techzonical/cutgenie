@@ -12,6 +12,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   restore   saving a project whose file was trashed puts it back and says so
   cutclick  the sound has no click at a cut between two clips
   hairline  a gap shorter than half a frame between two clips plays as no gap (no blank frame)
+  gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
 Needs: ffmpeg / ffprobe on PATH, and `swift build -c release` done first.
@@ -177,6 +178,13 @@ try:
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", ho, "-vf", "scale=16:9,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
         lum = [sum(raw[i:i + 144]) / 144 for i in range(0, len(raw) - 143, 144)]
     check("hairline", len(lum) >= 10 and min(lum) > 20, f"{len(lum)} frames, darkest {min(lum, default=0):.0f}")
+    rg = ctl("close_gaps"); cs = ctl("get_project").get("project", {}).get("clips", [])
+    joined = len(cs) == 2 and abs(cs[1]["offset"] - (cs[0]["offset"] + cs[0]["duration"])) < 1e-6
+    ctl("set_speed", "clip=c1", "speed=1.37"); cs = sorted(ctl("get_project").get("project", {}).get("clips", []), key=lambda c: c["offset"])
+    onframe = all(abs(x * 30 - round(x * 30)) < 1e-6 for c in cs for x in (c["offset"], c["offset"] + c["duration"]))
+    nogap = len(cs) == 2 and abs(cs[1]["offset"] - (cs[0]["offset"] + cs[0]["duration"])) < 1e-6
+    check("gaps", rg.get("closed") == 1 and joined and onframe and nogap,
+          f"closed {rg.get('closed')}, joined {joined}, after speed change: on frames {onframe}, no gap {nogap}")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)

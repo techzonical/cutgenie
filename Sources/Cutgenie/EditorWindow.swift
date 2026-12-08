@@ -934,6 +934,15 @@ struct TimelineCanvas: View {
                              with: .color(active ? .yellow : .white))
                 }
             }
+            // gaps shorter than a frame between two video clips (they'd flash blank): a red mark (File ▸ Close tiny gaps)
+            let tiny = ed.tinyGaps()
+            for g in tiny {
+                guard let r = panel.rows.first(where: { panel.name($0) == "V\(g.lane + 1)" }) else { continue }
+                let x = g.at * pps, y = panel.rowY(r), h = panel.height(r)
+                ctx.fill(Path(CGRect(x: x - 1, y: y, width: 2, height: h)), with: .color(.red))
+                ctx.fill(Path { p in p.move(to: CGPoint(x: x - 5, y: y)); p.addLine(to: CGPoint(x: x + 5, y: y)); p.addLine(to: CGPoint(x: x, y: y + 6)); p.closeSubpath() },
+                         with: .color(.red))
+            }
             // locked tracks: light grey wash
             for r in panel.rows where (ed.project.unsynced ?? []).contains(panel.name(r)) {
                 ctx.fill(Path(CGRect(x: sx, y: panel.rowY(r), width: size.width, height: panel.height(r))), with: .color(.gray.opacity(0.18)))
