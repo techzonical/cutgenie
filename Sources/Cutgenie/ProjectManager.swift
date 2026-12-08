@@ -129,7 +129,7 @@ extension Notification.Name {
             let others = ProjectTabs.paths.filter { $0 != cur.path }
             ProjectTabs.closeTab(cur.path)
             if let next = others.last { _ = await ed.handle(["cmd": "open", "path": next]); ProjectTabs.opened(next) }
-            else { _ = await ed.handle(["cmd": "close_project"]); NotificationCenter.default.post(name: .openBrowser, object: nil) }
+            else { _ = await ed.handle(["cmd": "close_project"]) }        // the window shows the start screen
         }
     }
     static func trash(_ ed: Editor) {
@@ -141,7 +141,7 @@ extension Notification.Name {
             if let next = others.last { _ = await ed.handle(["cmd": "open", "path": next]) }
             NSWorkspace.shared.recycle([cur]) { _, _ in }
             ed.lastMessage = "Moved to the Trash: \(cur.lastPathComponent)"
-            if others.isEmpty { _ = await ed.handle(["cmd": "close_project"]); NotificationCenter.default.post(name: .openBrowser, object: nil) }
+            if others.isEmpty { _ = await ed.handle(["cmd": "close_project"]) }
         }
     }
     static func relink(_ ed: Editor) {
@@ -250,7 +250,7 @@ struct WindowDocument: NSViewRepresentable {
     func updateNSView(_ v: NSView, context: Context) {
         DispatchQueue.main.async {
             guard let w = v.window else { return }
-            if w.representedURL != url { w.representedURL = url; if let url { w.title = ProjectFile.name(url.path) } }
+            if w.representedURL != url { w.representedURL = url; w.title = url.map { ProjectFile.name($0.path) } ?? "Cutgenie" }
             if w.isDocumentEdited != edited { w.isDocumentEdited = edited }
         }
     }
@@ -328,6 +328,8 @@ final class ProjectThumbs: @unchecked Sendable {
 
 struct ProjectBrowser: View {
     @ObservedObject var editor: Editor
+    /// true: the whole window's start screen (nothing open), not a sheet - no Close button, fills the window
+    var embedded = false
     var close: () -> Void
     @State private var place = "recent"                 // recent | <pinned folder path>
     @State private var tick = 0
@@ -347,13 +349,15 @@ struct ProjectBrowser: View {
                         Image(systemName: "magnifyingglass").font(.system(size: 10)).foregroundStyle(.secondary)
                         TextField("Search", text: $query).textFieldStyle(.plain).font(.caption).frame(width: 140)
                     }.padding(.horizontal, 6).padding(.vertical, 4).background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
-                    Button("Close") { close() }.keyboardShortcut(.cancelAction)
+                    if !embedded { Button("Close") { close() }.keyboardShortcut(.cancelAction) }
                 }.padding(16)
                 Divider()
                 ScrollView { grid.padding(16) }
             }
         }
-        .frame(width: 900, height: 600)
+        .frame(width: embedded ? nil : 900, height: embedded ? nil : 600)
+        .frame(maxWidth: embedded ? .infinity : nil, maxHeight: embedded ? .infinity : nil)
+        .background(embedded ? Brand.window : Color.clear)
         .task(id: place) { await scan() }
     }
 
@@ -507,14 +511,11 @@ struct ProjectSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $showBrowser) { ProjectBrowser(editor: editor) { showBrowser = false } }
-            .onReceive(NotificationCenter.default.publisher(for: .openBrowser)) { _ in showBrowser = true }
+            // nothing open: the start screen already is the browser
+            .onReceive(NotificationCenter.default.publisher(for: .openBrowser)) { _ in if editor.projectURL != nil { showBrowser = true } }
             .sheet(isPresented: $showVersions) { VersionsView(editor: editor) { showVersions = false } }
             .onReceive(NotificationCenter.default.publisher(for: .openVersions)) { _ in showVersions = true }
             .background(WindowDocument(url: editor.projectURL, edited: editor.hasUnsavedChanges))
-            .task {
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
-                if editor.projectURL == nil { showBrowser = true }
-            }
     }
 }
 
@@ -555,13 +556,24 @@ struct ExportPill: View {
     @State private var hideDone = false
     var body: some View {
         if let p = editor.exportProgress {
-            HStack(spacing: 6) {
-                ProgressView(value: p).frame(width: 70).controlSize(.small)
-                Text("Exporting \(Int(p * 100)) %").font(.system(size: 10).monospacedDigit())
-                Button { editor.cancelExport() } label: { Image(systemName: "stop.circle") }.buttonStyle(.borderless).help("Stop the export")
+            HStack(spacing: 8) {
+                Image(systemName: "square.and.arrow.up").font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(editor.exportingName ?? "Exporting").font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Text("\(Int(p * 100)) %").font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(Brand.accent)
+                    }
+                    ExportBar(value: p, height: 4)
+                }
+                .frame(width: 170)
+                Button { editor.cancelExport() } label: { Image(systemName: "stop.fill").font(.system(size: 8)) }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("Stop the export")
             }
-            .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(Color.white.opacity(0.08)))
-            .help(editor.exportingName ?? "")
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.08)))
+            .help([editor.exportingName, ExportETA.text(progress: p, since: editor.exportStarted)].compactMap { $0 }.joined(separator: " · "))
             .onAppear { hideDone = false }
         } else if let u = editor.lastExport, !hideDone {
             HStack(spacing: 5) {

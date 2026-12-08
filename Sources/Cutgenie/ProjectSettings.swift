@@ -332,18 +332,24 @@ struct ProjectTabBar: View {
                 HStack(spacing: 2) {
                     ForEach(paths, id: \.self) { p in
                         let on = p == cur
-                        HStack(spacing: 4) {
-                            Text(ProjectFile.name(p)).font(.system(size: 11, weight: on ? .semibold : .regular)).lineLimit(1)
-                            if on && editor.hasUnsavedChanges { Circle().fill(Color.secondary).frame(width: 5, height: 5).help("Unsaved changes") }
-                            if let s = ProjectFile.settings(p) { Text(FormatShape.of(s.width, s.height) == "custom" ? "\(s.width)×\(s.height)" : FormatShape.of(s.width, s.height)).font(.system(size: 9)).foregroundStyle(.secondary) }
-                            if !on {
-                                Button { ProjectTabs.closeTab(p); tick += 1 } label: { Image(systemName: "xmark").font(.system(size: 8)) }.buttonStyle(.borderless).help("Close this tab (the project is kept)")
-                            }
+                        // two separate buttons side by side: the name switches to the project, the × closes the tab.
+                        // (The × used to sit inside the tab's own click area, so a click on it usually selected the tab.)
+                        HStack(spacing: 0) {
+                            Button { ProjectTabs.switchTo(editor, p); tick += 1 } label: {
+                                HStack(spacing: 4) {
+                                    Text(ProjectFile.name(p)).font(.system(size: 11, weight: on ? .semibold : .regular)).lineLimit(1)
+                                    if on && editor.hasUnsavedChanges { Circle().fill(Color.secondary).frame(width: 5, height: 5).help("Unsaved changes") }
+                                    if let s = ProjectFile.settings(p) { Text(FormatShape.of(s.width, s.height) == "custom" ? "\(s.width)×\(s.height)" : FormatShape.of(s.width, s.height)).font(.system(size: 9)).foregroundStyle(.secondary) }
+                                }
+                                .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            TabCloseButton(help: on ? "Close this project (it is saved and kept)" : "Close this tab (the project is kept)") {
+                                if on { ProjectActions.close(editor) } else { ProjectTabs.closeTab(p) }
+                                tick += 1
+                            }.padding(.trailing, 3)
                         }
-                        .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(on ? Color(white: 0.22) : Color(white: 0.14)).clipShape(RoundedRectangle(cornerRadius: 5))
-                        .contentShape(Rectangle())
-                        .onTapGesture { ProjectTabs.switchTo(editor, p); tick += 1 }
                         .contextMenu {
                             if on {
                                 Button("Rename…") { ProjectActions.rename(editor) }
@@ -384,5 +390,25 @@ enum ProjectFile {
         ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
             .filter { ($0.hasSuffix(".cutgenie.json") || $0.hasSuffix(".cutline.json")) && !$0.hasPrefix("_") && !$0.hasPrefix(".") }
             .map { dir.appendingPathComponent($0).path }
+    }
+}
+
+
+/// the × on a project tab: a 18 pt target (the old one was the size of the 8 pt glyph), with a hover circle
+struct TabCloseButton: View {
+    var help: String
+    var action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                .foregroundStyle(hover ? Color.primary : Color.secondary)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Color.white.opacity(hover ? 0.12 : 0)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(help)
     }
 }

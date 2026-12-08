@@ -204,6 +204,24 @@ struct ContentView: View {
         }
     }
     var body: some View {
+        Group {
+            if editor.projectURL == nil && !editor.reopening {
+                // nothing open (first launch, or the last project was closed): a clean start screen, no empty editor behind it
+                ProjectBrowser(editor: editor, embedded: true) {}
+            } else {
+                editorBody
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .toggleGraph)) { _ in withAnimation(.easeInOut(duration: 0.2)) { showGraph.toggle() } }
+        .onReceive(NotificationCenter.default.publisher(for: .fullscreenPlay)) { _ in FullscreenPlayer.toggle(editor) }
+        .onReceive(NotificationCenter.default.publisher(for: .focusArea)) { n in
+            let a = n.object as? String ?? ""
+            withAnimation(.easeInOut(duration: 0.2)) { focus = focus == a ? "" : a }
+        }
+        .modifier(EditorModals(editor: editor, showSettings: $showSettings, showNewProject: $showNewProject, showExport: $showExport, showKeys: $showKeys))
+        .onAppear { KeyHandler.install(self) }
+    }
+    var editorBody: some View {
         VSplitView {
             if focus != "timeline" {
             HSplitView {
@@ -225,12 +243,18 @@ struct ContentView: View {
             }.frame(minHeight: 150, idealHeight: 300, maxHeight: .infinity)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .toggleGraph)) { _ in withAnimation(.easeInOut(duration: 0.2)) { showGraph.toggle() } }
-        .onReceive(NotificationCenter.default.publisher(for: .fullscreenPlay)) { _ in FullscreenPlayer.toggle(editor) }
-        .onReceive(NotificationCenter.default.publisher(for: .focusArea)) { n in
-            let a = n.object as? String ?? ""
-            withAnimation(.easeInOut(duration: 0.2)) { focus = focus == a ? "" : a }
-        }
+    }
+}
+
+/// the sheets, alerts and window-wide handlers, kept on the window whether the editor or the start screen shows
+struct EditorModals: ViewModifier {
+    @ObservedObject var editor: Editor
+    @Binding var showSettings: Bool
+    @Binding var showNewProject: Bool
+    @Binding var showExport: Bool
+    @Binding var showKeys: Bool
+    func body(content: Content) -> some View {
+        content
         .alert("Unsaved changes found", isPresented: Binding(get: { editor.recoveryOffer != nil }, set: { if !$0 && editor.recoveryOffer != nil { editor.discardRecovery() } })) {
             Button("Restore") { Task { await editor.restoreRecovery() } }
             Button("Discard", role: .destructive) { editor.discardRecovery() }
@@ -270,7 +294,6 @@ struct ContentView: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: editor.lastMessage)
-        .onAppear { KeyHandler.install(self) }
         .onAppear { PlaybackDriver.start(editor) }
     }
 }
@@ -910,6 +933,15 @@ struct TimelineCanvas: View {
                     ctx.fill(Path { p in p.move(to: CGPoint(x: c.x, y: c.y - 4)); p.addLine(to: CGPoint(x: c.x + 4, y: c.y)); p.addLine(to: CGPoint(x: c.x, y: c.y + 4)); p.addLine(to: CGPoint(x: c.x - 4, y: c.y)); p.closeSubpath() },
                              with: .color(active ? .yellow : .white))
                 }
+            }
+            // gaps shorter than a frame between two video clips (they'd flash blank): a red mark (File ▸ Close tiny gaps)
+            let tiny = ed.tinyGaps()
+            for g in tiny {
+                guard let r = panel.rows.first(where: { panel.name($0) == "V\(g.lane + 1)" }) else { continue }
+                let x = g.at * pps, y = panel.rowY(r), h = panel.height(r)
+                ctx.fill(Path(CGRect(x: x - 1, y: y, width: 2, height: h)), with: .color(.red))
+                ctx.fill(Path { p in p.move(to: CGPoint(x: x - 5, y: y)); p.addLine(to: CGPoint(x: x + 5, y: y)); p.addLine(to: CGPoint(x: x, y: y + 6)); p.closeSubpath() },
+                         with: .color(.red))
             }
             // locked tracks: light grey wash
             for r in panel.rows where (ed.project.unsynced ?? []).contains(panel.name(r)) {

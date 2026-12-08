@@ -105,6 +105,7 @@ The notes below come straight from the source (`Sources/CutgenieCore/Editor.swif
 | `restore_version` | file= : an earlier saved version replaces the timeline (one undo step; nothing is saved until you save) |
 | `resync_audio` | id=&lt;audio clip&gt; : moves an unlinked / linked sound back in line with its video clip |
 | `ripple_delete` | clip=&lt;id&gt;: remove it and pull everything after it (clips and lower thirds) left to close the gap. or from=&lt;t&gt; to=&lt;t&gt;: remove that time range across clips, then close the gap. |
+| `close_gaps` | closes every gap shorter than one frame between two video clips on the same track (too small to see, but it plays as a blank flash). Also File ▸ Close tiny gaps; such gaps show as a red mark on the timeline. |
 | `roll` | at=&lt;edit point time&gt; delta= : moves the cut between two touching clips; total length stays the same (Trim tool on an edit point) |
 | `save` |  |
 | `save_audio_preset` | name= [track=]: saves a track's effects for every project (Audio panel &gt; Presets) |

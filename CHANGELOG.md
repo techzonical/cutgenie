@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased (26.1.3)
+
+- Fixed: a cut in the sound clicked or jumped in level. Every cut between two clips on the main track now gets a tiny
+  fade (6 ms) on each side, too short to hear as a fade.
+- Fixed: clips that meet on the timeline now meet exactly when the timeline is built for playback and export (start
+  and length were rounded separately, which could leave a sliver of a frame empty).
+- Fixed: a gap between two clips shorter than half a frame (too small to see on the timeline) no longer plays or
+  exports as a blank flash; the clip before it simply runs on to meet the next one. Project files are not changed.
+- Video clips an edit touches (trim, speed change, ripple delete, commands) now start and end on whole frames, so an
+  edit can no longer leave a hairline gap.
+- New: gaps shorter than a frame between two video clips show as a red mark on the timeline, and File ▸ Close tiny gaps
+  (or `close_gaps`) closes them all.
+- New export progress bar: wider, with an amber gradient (static, so it costs nothing), the file name, and time left.
+  Exports from `cutgeniectl` and Claude now show their file name and the "Exported · Show" note too.
+- Closing the last project shows a clean start screen (new, open, recent projects) instead of an empty editor with
+  offline media. The start screen is also what Cutgenie shows when it starts with nothing to reopen.
+- Project tabs: every tab has a close button, the open one too, and it is easy to hit (it no longer selects the tab).
 ## 0.1.2
 
 - Close project now really closes it when it is the only one open: Cutgenie shows the project browser with nothing

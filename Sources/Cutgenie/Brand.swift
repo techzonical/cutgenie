@@ -132,3 +132,35 @@ struct FittedScroll<C: View>: View {
         ScrollView(.vertical) { content() }.scrollIndicators(.visible)
     }
 }
+
+/// The export progress bar (Export window and the background-export card above the viewer): a rounded track with an
+/// amber gradient fill. The gradient is static and nothing animates, so it costs nothing while the export runs.
+struct ExportBar: View {
+    var value: Double
+    var height: CGFloat = 6
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.09))
+                Capsule()
+                    .fill(LinearGradient(colors: [Brand.accentDeep, Brand.accent, Color(red: 1, green: 0.82, blue: 0.45)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(height, g.size.width * min(1, max(0, value))))
+            }
+        }
+        .frame(height: height)
+        .transaction { $0.animation = nil }
+        .accessibilityElement().accessibilityLabel("Export progress").accessibilityValue("\(Int(value * 100)) percent")
+    }
+}
+
+/// "about 2 min left", worked out from how long the export has run so far (nil until there is enough to go on)
+enum ExportETA {
+    static func text(progress p: Double, since start: Date?) -> String? {
+        guard let start, p > 0.03, p < 1 else { return nil }
+        let left = Date().timeIntervalSince(start) * (1 - p) / p
+        if left < 60 { return "under a minute left" }
+        let m = Int((left / 60).rounded())
+        return m < 60 ? "about \(m) min left" : "about \(m / 60) h \(m % 60) min left"
+    }
+}

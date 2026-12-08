@@ -850,6 +850,7 @@ public final class Editor: ObservableObject {
         if let u = liveUp { project.upperClips = u; liveUp = nil }
         if let v = liveV1 { project.clips = v; liveV1 = nil }
         guard let b = liveBase else { return }
+        frameAlign(&project, before: b)
         if b != project { undoStack.append(b); redoStack = [] }
         liveBase = nil
     }
@@ -890,6 +891,10 @@ public final class Editor: ObservableObject {
     @Published public var audioTrack = "A1"
     /// export in progress: 0...1, nil = none
     @Published public var exportProgress: Double?
+    /// true while the last project reopens at launch (so the start screen does not flash first)
+    @Published public var reopening = false
+    /// when the running export started (for the time left)
+    public var exportStarted: Date?
     @Published public var exportingName: String?
     @Published public var lastExport: URL?
     let exportStop = Stop()
@@ -938,8 +943,10 @@ public final class Editor: ObservableObject {
     }
     public func runExport(_ b: Built, to out: URL, options o: ExportOptions, overwrite: Bool) async throws {
         guard exportProgress == nil else { throw RenderError.message("an export is already running") }
-        exportStop.flag = false; exportProgress = 0
-        defer { exportProgress = nil }
+        exportStop.flag = false; exportProgress = 0; exportStarted = Date()
+        // the name shows on the progress card for every export (the Export window, cutgeniectl, Claude)
+        exportingName = out.lastPathComponent; lastExport = nil
+        defer { exportProgress = nil; exportingName = nil }
         let stop = exportStop
         var last = 0.0
         try await Renderer.export(b, to: out, options: o, overwrite: overwrite, progress: { p in
@@ -947,6 +954,7 @@ public final class Editor: ObservableObject {
             last = p
             Task { @MainActor [weak self] in if self?.exportProgress != nil { self?.exportProgress = p } }
         }, cancelled: { stop.flag })
+        lastExport = out          // the "Exported · Show" note, for cutgeniectl / Claude exports too
     }
     /// a grade copied with Copy grade (Color panel), waiting to be pasted
     @Published public var gradeClipboard: SavedLook?
@@ -1331,6 +1339,78 @@ public final class Editor: ObservableObject {
         }
         return true
     }
+    /// video clips an edit touched start and end on whole frames, so no edit can leave a sliver of a gap between two clips
+    /// (speed changes and trims could leave a length a few thousandths of a second off a frame). Untouched clips stay as
+    /// they are; "close_gaps" tidies those. Sound-only clips are left exact (sound sync can need less than a frame).
+    func frameAlign(_ p: inout Project, before: Project) {
+        let fps = exactFPS, half = 0.5 / fps
+        func r(_ t: Double) -> Double { (t * fps).rounded() / fps }
+        func align(_ list: inout [Clip], old: [Clip]) {
+            let was = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var changed = Set<String>()
+            for i in list.indices {
+                let c = list[i]
+                if let o = was[c.id], o.offset == c.offset, o.duration == c.duration { continue }
+                let a = r(c.offset), b = r(c.offset + c.duration)
+                guard b - a >= 1 / fps - 0.0001 else { continue }
+                // keep within the file: a clip can't be lengthened past its media's end
+                if let m = mediaDuration[c.asset], c.sourceIn + (b - a) * c.sp > m + 0.0001 { list[i].offset = a; list[i].duration = r(c.offset + c.duration - half); }
+                else { list[i].offset = a; list[i].duration = b - a }
+                if list[i].duration <= 0 { list[i] = c } else { changed.insert(c.id) }
+            }
+            // a touched clip that now sits a hair from an untouched neighbour (old, unaligned projects) meets it exactly
+            let lanes = Dictionary(grouping: list.indices, by: { list[$0].lane ?? 0 })
+            for (_, idx) in lanes {
+                let o = idx.sorted { list[$0].offset < list[$1].offset }
+                for k in o.indices.dropLast() {
+                    let i = o[k], j = o[k + 1]
+                    guard changed.contains(list[i].id) || changed.contains(list[j].id) else { continue }
+                    let gap = list[j].offset - (list[i].offset + list[i].duration)
+                    if abs(gap) > 0.0000001 && abs(gap) < half {
+                        let c = list[i]
+                        if gap < 0 || (mediaDuration[c.asset].map { c.sourceIn + (c.duration + gap) * c.sp <= $0 + 0.0001 } ?? true) { list[i].duration += gap }
+                    }
+                }
+            }
+        }
+        align(&p.clips, old: before.clips)
+        if var u = p.upperClips { align(&u, old: before.upperClips ?? []); p.upperClips = u }
+    }
+    /// gaps shorter than one frame between two video clips on one track: (track, time of the gap) - V1 = 0, V2 = 1...
+    public func tinyGaps() -> [(lane: Int, at: Double)] {
+        let f = 1 / exactFPS
+        var out: [(lane: Int, at: Double)] = []
+        let all = project.clips.map { (0, $0) } + (project.upperClips ?? []).map { ($0.lane ?? 1, $0) }
+        for (lane, cs) in Dictionary(grouping: all, by: { $0.0 }) {
+            let o = cs.map { $0.1 }.sorted { $0.offset < $1.offset }
+            for k in o.indices.dropLast() {
+                let end = o[k].offset + o[k].duration, gap = o[k + 1].offset - end
+                if gap > 0.00005 && gap < f - 0.00005 { out.append((lane, end)) }
+            }
+        }
+        return out.sorted { $0.at < $1.at }
+    }
+    func closeTinyGaps(_ p: inout Project) {
+        let f = 1 / exactFPS
+        func close(_ list: inout [Clip]) {
+            let lanes = Dictionary(grouping: list.indices, by: { list[$0].lane ?? 0 })
+            for (_, idx) in lanes {
+                let o = idx.sorted { list[$0].offset < list[$1].offset }
+                for k in o.indices.dropLast() {
+                    let i = o[k], j = o[k + 1]
+                    let gap = list[j].offset - (list[i].offset + list[i].duration)
+                    guard gap > 0.00005 && gap < f - 0.00005 else { continue }
+                    let a = list[i], b = list[j]
+                    if mediaDuration[a.asset].map({ a.sourceIn + (a.duration + gap) * a.sp <= $0 + 0.0001 }) ?? false { list[i].duration += gap }
+                    else if b.sourceIn - gap * b.sp >= -0.0001 {
+                        list[j].offset -= gap; list[j].duration += gap; list[j].sourceIn = max(0, b.sourceIn - gap * b.sp)
+                    }
+                }
+            }
+        }
+        close(&p.clips)
+        if var u = p.upperClips { close(&u); p.upperClips = u }
+    }
     func mutate(_ f: (inout Project) throws -> Void) async throws {
         let before = project
         var p = project
@@ -1338,6 +1418,7 @@ public final class Editor: ObservableObject {
         try f(&p)
         let m1 = CACurrentMediaTime()
         if !noReconcile { reconcileLinks(&p, before: before) }
+        frameAlign(&p, before: before)
         let m2 = CACurrentMediaTime()
         try validate(p)
         let m3 = CACurrentMediaTime()
@@ -3420,6 +3501,13 @@ public final class Editor: ObservableObject {
             let out = URL(fileURLWithPath: ((try need(str(c, "out"), "out")) as NSString).expandingTildeInPath)
             try await Renderer.renderFrame(b, at: try need(num(c, "time"), "time"), to: out)
             return ["file": out.path]
+        case "close_gaps":
+            // closes every gap shorter than one frame between two video clips on the same track (too small to see, but it
+            // plays as a blank flash): the clip before runs on to meet the next one, or else the next one starts earlier
+            let n = tinyGaps().count
+            guard n > 0 else { return ["closed": 0] }
+            try await mutate { p in self.closeTinyGaps(&p) }
+            return ["closed": n - tinyGaps().count]
         case "cancel_export":
             // stops a running export (the half-written file is removed)
             guard exportProgress != nil else { return ["running": false] }
