@@ -2844,6 +2844,7 @@ public final class Editor: ObservableObject {
                     }
                     p.upperClips = (p.upperClips ?? []) + [x]
                     p.gfxLanes = max(p.gfxLanes ?? 0, lane)
+                    self.followLinked(&p, id, offsetBy: at - old.offset)     // a recording already linked to it comes along
                     // its graphics stay attached to it; markers on it stay where they are in time
                     if var mk = p.markers { for k in mk.indices where mk[k].clip == id { mk[k].clip = nil }; p.markers = mk }
                 }

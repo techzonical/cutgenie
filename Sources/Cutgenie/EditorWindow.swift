@@ -1631,7 +1631,15 @@ struct TimelineCanvas: View {
         }
         guard let s = session else { return }
         let dt = (loc.x - s.startX) / pps
-        if s.mode == .move, !dupDrag, editor.tool == "select", editor.selection.count > 1, editor.selection.contains(s.id),
+        // a video clip selected with only its own linked sound, dragged onto another video track: a track move (the sound
+        // stays linked and follows it), not a group slide in time
+        let linkedOnly = editor.selection.subtracting([s.id]).allSatisfy { id in (editor.project.audioClips ?? []).contains { $0.id == id && $0.link == s.id } }
+        let ownLane = editor.project.upperClips?.first(where: { $0.id == s.id }).map { $0.lane ?? 1 }
+        let laneMove = s.mode == .move && linkedOnly && (
+            (s.kind == "clip" && startRow == .video && panel.videoLaneAt(loc.y) != nil)
+            || (s.kind == "vup" && ({ if case .video? = panel.rowAt(loc.y) { return true }; return false }() || (panel.videoLaneAt(loc.y).map { $0 != ownLane } ?? false))))
+        if laneMove { groupDt = nil }
+        if s.mode == .move, !laneMove, !dupDrag, editor.tool == "select", editor.selection.count > 1, editor.selection.contains(s.id),
            ["clip", "vup", "gfx", "aud"].contains(s.kind) {
             // several items selected (a group, linked sound, select-to-the-right...): they all move together
             let all = editor.project.clips.map { ($0.id, $0.offset) } + (editor.project.upperClips ?? []).map { ($0.id, $0.offset) }

@@ -16,6 +16,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   tolane    a clip moved from V3 to an empty V1 starts at 0, keeps its linked recording, and other tracks stay put
   selectall select all takes clips on every track (V1, V2+, sound clips), not only V1
   tolane2   a clip moved from V3 to the end of V1 leaves V2 and the music where they were
+  linkmove  a V1 clip with a linked recording moves to V3 and back: the recording stays linked and in sync
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -216,6 +217,17 @@ try:
     v1 = sorted(pj.get("clips", []), key=lambda c: c["offset"]); up = pj.get("upperClips", []); ac = pj.get("audioClips", [])
     ok = [c["offset"] for c in v1] == [0, 3] and up and abs(up[0]["offset"] - 5) < 1e-6 and ac and abs(ac[0]["offset"] - 4) < 1e-6
     check("tolane2", bool(ok), f"V1 at {[c['offset'] for c in v1]}, V2 at {up[0]['offset'] if up else '-'}, music at {ac[0]['offset'] if ac else '-'}")
+    lp = os.path.join(WORK, "linkmove.cutgenie.json")
+    json.dump({"version": 1, "name": "linkmove", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}],
+               "clips": [dict(clip(1, "a", 0, 4, 0), audioDetached=True)],
+               "audioClips": [{"id": "w1", "asset": "b", "name": "voice", "lane": 1, "offset": 0, "sourceIn": 0.5, "duration": 4, "gainDb": 0, "link": "c1"}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(lp, "w"))
+    ctl("open", f"path={lp}"); r1 = ctl("to_lane", "clip=c1", "lane=2", "at=2"); pj = ctl("get_project").get("project", {})
+    up = pj.get("upperClips", []); ac = pj.get("audioClips", [])
+    up_ok = r1.get("ok") is True and up and up[0]["offset"] == 2 and ac and ac[0].get("link") == "c1" and ac[0]["offset"] == 2
+    ctl("to_lane", "clip=c1", "lane=0", "at=2"); pj = ctl("get_project").get("project", {}); v1 = pj.get("clips", [])
+    back_ok = v1 and v1[0]["offset"] == 0 and (v1[0].get("audioSource") or {}).get("asset") == "b" and abs(v1[0]["audioSource"]["sourceIn"] - 0.5) < 1e-6
+    check("linkmove", bool(up_ok and back_ok), f"to V3: clip and sound at {up[0]['offset'] if up else '-'} / {ac[0]['offset'] if ac else '-'}, linked {bool(ac and ac[0].get('link'))}; back on V1 with its sound {bool(back_ok)}")
     ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
     check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
 finally:
