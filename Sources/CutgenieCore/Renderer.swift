@@ -132,12 +132,13 @@ public enum Renderer {
         tr = tr.concatenating(CGAffineTransform(translationX: extent.midX + pos[0] * pu, y: extent.midY + pos[1] * pu))
         u = u.transformed(by: tr).cropped(to: extent)
         if let sh = x.shadow, sh.count >= 3, sh[0] > 0.001 {
-            // shadow = the picture's outline in black, softened and moved down-right
+            // shadow = the picture's outline in black, softened and moved `distance` towards `angle` (0° up, clockwise; 135° down-right)
             let s = u.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
                                                                    "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: sh[0])])
                 .clampedToExtent().cropped(to: u.extent.insetBy(dx: -1, dy: -1))
                 .applyingGaussianBlur(sigma: max(0, sh[1]) / 2)
-                .transformed(by: CGAffineTransform(translationX: sh[2], y: -sh[2]))
+                .transformed(by: { let a = (sh.count >= 4 ? sh[3] : 135) * .pi / 180, d = sh[2] * 1.41421356
+                    return CGAffineTransform(translationX: d * sin(a), y: d * cos(a)) }())
             u = u.composited(over: s)
         }
         if let o = x.opacity, o < 0.999 { u = u.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: o)]) }

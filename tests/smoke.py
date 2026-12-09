@@ -18,6 +18,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   tolane2   a clip moved from V3 to the end of V1 leaves V2 and the music where they were
   linkmove  a V1 clip with a linked recording moves to V3 and back: the recording stays linked and in sync
   tracks    move V3 to V2 (clips, hide setting and height go along), insert a track above V2, delete an empty track
+  shadow    a picture-in-picture shadow can point any way: at 315° it falls up-left, not down-right
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -245,6 +246,14 @@ try:
     full = ctl("delete_track", "track=V2")
     dl = de.get("ok") is True and lanes3 == {"c2": 2, "c3": 1} and full.get("ok") is False
     check("tracks", mv and ins and dl, f"move {mv} {lanes}, insert {ins} {lanes2}, delete {dl} {lanes3}")
+    sp = os.path.join(WORK, "shadow.cutgenie.json")
+    json.dump({"version": 1, "name": "shadow", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "w", "path": hlg}],
+               "clips": [clip(1, "w", 0, 3, 0)], "upperClips": [dict(clip(2, "a", 0, 3, 0), lane=1)],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(sp, "w"))
+    ctl("open", f"path={sp}"); ctl("pip", "clip=c2", "scale=0.5", "shadow=1,0,40,315")
+    fs = frame(1.0, "shadow.png")
+    ul, dr = px(fs, 455, 250), px(fs, 1465, 830)       # just outside the half-size picture: up-left corner, down-right corner
+    check("shadow", ul < 40 and dr > 150, f"up-left {ul:.0f} (shadow), down-right {dr:.0f} (clear)")
     ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
     check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
 finally:

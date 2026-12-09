@@ -685,6 +685,7 @@ struct PipControls: View {
                     krow("Opacity", "shadow", 0, 0...100, k: 100, unit: "%")
                     krow("Softness", "shadow", 1, 0...150, k: 1, unit: "px")
                     krow("Distance", "shadow", 2, 0...150, k: 1, unit: "px")
+                    krow("Angle", "shadow", 3, 0...360, k: 1, unit: "°")
                 }
                 InspectorSection("Mask", key: "pip.mask", open: false, changed: x.maskKind != nil || hasKeys(["mask"]),
                                  reset: { editor.liveUpper([id]) { $0.maskKind = nil; $0.mask = nil; $0.keys?["mask"] = nil }; done() }) {

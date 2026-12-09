@@ -101,7 +101,7 @@ public struct ClipXf: Codable, Equatable {
         case "rotation": return [rotation ?? 0]
         case "opacity": return [opacity ?? 1]
         case "crop": return crop ?? [0, 0, 0, 0]
-        case "shadow": return shadow ?? [0, 30, 12]
+        case "shadow": let v = shadow ?? [0, 30, 12]; return v.count >= 4 ? v : v + [135]   // 4th = angle (older projects: 135° down-right)
         case "mask": let m = mask ?? []; return (0..<6).map { $0 < m.count ? m[$0] : 0 }
         default: return [0]
         }
@@ -120,7 +120,10 @@ public struct ClipXf: Codable, Equatable {
     }
     /// value at time t (seconds from the clip's start): keyframes if the property has any, else the fixed value
     public func value(_ p: String, at t: Double) -> [Double] {
-        if let k = keys?[p], !k.isEmpty { return KF.at(k, t, value(p)) }
+        if let k = keys?[p], !k.isEmpty {
+            let v = KF.at(k, t, value(p)), base = value(p)
+            return v.count < base.count ? v + base[v.count...] : v       // keyframes made before a value existed (shadow angle) keep its setting
+        }
         return value(p)
     }
     /// all properties resolved at time t (what the renderer draws)

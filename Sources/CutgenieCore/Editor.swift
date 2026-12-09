@@ -3032,7 +3032,7 @@ public final class Editor: ObservableObject {
                 if let v = self.num(c, "rotation") { x.rotation = v }
                 if let v = self.num(c, "opacity") { x.opacity = v }
                 if let cr = self.str(c, "crop") { let v = cr.split(separator: ",").compactMap { Double($0) }; if v.count == 4 { x.crop = v } }
-                if let sh = self.str(c, "shadow") { let v = sh.split(separator: ",").compactMap { Double($0) }; if v.count == 3 { x.shadow = v } }
+                if let sh = self.str(c, "shadow") { let v = sh.split(separator: ",").compactMap { Double($0) }; if v.count == 3 || v.count == 4 { x.shadow = v } }   // opacity,softness,distance[,angle]
             }
             commitLive()
             return ["clip": id]
