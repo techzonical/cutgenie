@@ -8,7 +8,8 @@ public final class AudioStore: @unchecked Sendable {
     private var chain: AudioChain
     private var version = 0
     init(_ c: AudioChain) { chain = c }
-    public var meters = true      // false: a track's own effects (A2...): leaves the level meter to the main sound
+    public var meters = true      // false: a sound track of its own (A1/A2 clips): adds its level to the meter, counts its own frames
+    public var frameCount = 0     // frames such a track measured since the meter last read (used when the main sound is silent / absent)
     public func set(_ c: AudioChain) { lock.lock(); chain = c; version += 1; lock.unlock() }
     func get() -> (AudioChain, Int) { lock.lock(); defer { lock.unlock() }; return (chain, version) }
     /// A1 clip volume (gain + keyframes + fades + mute), applied by the audio processor itself (so it is exact in playback,
@@ -117,7 +118,7 @@ final class AudioProcessor {
             AudioDebug.calls += 1; AudioDebug.frames += frames
             for (p, st) in ch { for i in 0..<frames { AudioDebug.peakIn = max(AudioDebug.peakIn, abs(p[i * st])) } }
         }
-        defer { if meters { for (p, st) in ch { for i in 0..<frames { let a = abs(p[i * st]); AudioDebug.peakOut = max(AudioDebug.peakOut, a); AudioDebug.meter = max(AudioDebug.meter, a) } } } }
+        defer { for (p, st) in ch { for i in 0..<frames { let a = abs(p[i * st]); if meters { AudioDebug.peakOut = max(AudioDebug.peakOut, a) }; AudioDebug.meter = max(AudioDebug.meter, a) } } }
         guard C > 0 else { return }
         // clip volume first (gain / keyframes / fades), smoothly per 32 samples, then the effect chain
         if let t0 = start, t0.isFinite {
@@ -207,13 +208,13 @@ final class AudioProcessor {
                 if abs(v) >= 1 { AudioDebug.overs += 1 }
                 // meters: plain and K-weighted energy of what goes out
                 let o = min(max(v, -1), 1)
-                if meters {
+                do {
                 if kc == nil || kz.count != C { kc = AudioProcessor.kWeighting(fs); kz = Array(repeating: [0, 0, 0, 0], count: C) }
                 let (s1, s2) = kc!
                 let y1 = s1.b0 * o + kz[k][0]; kz[k][0] = s1.b1 * o - s1.a1 * y1 + kz[k][1]; kz[k][1] = s1.b2 * o - s1.a2 * y1
                 let y2 = s2.b0 * y1 + kz[k][2]; kz[k][2] = s2.b1 * y1 - s2.a1 * y2 + kz[k][3]; kz[k][3] = s2.b2 * y1 - s2.a2 * y2
                 AudioDebug.sumSq += o * o / Double(C); AudioDebug.kSumSq += (C == 1 ? 2 : 1) * y2 * y2 / Double(C == 1 ? 1 : 1)
-                if k == C - 1 { AudioDebug.count += 1 }
+                if k == C - 1 { if meters { AudioDebug.count += 1 } else { store.frameCount += 1 } }
                 }
                 ch[k].0[i * ch[k].1] = Float(min(max(v, -1), 1))      // safety: never more than full scale (overloads clip, as in Premiere)
             }

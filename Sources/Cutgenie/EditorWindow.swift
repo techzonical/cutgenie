@@ -2060,7 +2060,7 @@ enum KeyHandler {
                 case ("b", [.command]): run(["cmd": "blade_selected", "at": t])
                 case ("b", [.command, .shift]): run(["cmd": "blade_all", "at": t])
                 case ("b", [.shift]): run(["cmd": "blade_all", "at": t])     // ⇧B: cut every track at the skimmer / playhead
-                case ("a", [.command]): run(["cmd": "select_items", "all": true])
+                case ("a", [.command]), ("a", [.control]): run(["cmd": "select_items", "all": true])
                 case ("[", [.option]), ("]", [.option]), ("“", []), ("‘", []), ("“", [.option]), ("‘", [.option]):
                     // ⌥[ / ⌥] (Final Cut): trim the start / end of the clip under the skimmer (or playhead) to that point;
                     // with Magnetic on the rest closes up. The selected V1 clip wins if it spans that point.

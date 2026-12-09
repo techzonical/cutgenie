@@ -12,6 +12,9 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   restore   saving a project whose file was trashed puts it back and says so
   cutclick  the sound has no click at a cut between two clips
   hairline  a gap shorter than half a frame between two clips plays as no gap (no blank frame)
+  meter     the level meter moves when the only sound is a separate recording on A1 (camera clip has none)
+  tolane    a clip moved from V3 to an empty V1 starts at 0, keeps its linked recording, and other tracks stay put
+  selectall select all takes clips on every track (V1, V2+, sound clips), not only V1
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -185,6 +188,26 @@ try:
     nogap = len(cs) == 2 and abs(cs[1]["offset"] - (cs[0]["offset"] + cs[0]["duration"])) < 1e-6
     check("gaps", rg.get("closed") == 1 and joined and onframe and nogap,
           f"closed {rg.get('closed')}, joined {joined}, after speed change: on frames {onframe}, no gap {nogap}")
+    mp = os.path.join(WORK, "meter.cutgenie.json")
+    json.dump({"version": 1, "name": "meter", "titles": [], "assets": [{"id": "h", "path": hlg}, {"id": "b", "path": b}],
+               "clips": [clip(1, "h", 0, 6, 0)],
+               "audioClips": [{"id": "x1", "asset": "b", "name": "voice", "lane": 1, "offset": 0, "sourceIn": 0, "duration": 6, "gainDb": 0}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(mp, "w"))
+    ctl("open", f"path={mp}"); ctl("play"); time.sleep(2); md = ctl("audio_debug"); ctl("pause")
+    check("meter", md.get("hold_db", -90) > -40, f"meter peak {md.get('hold_db', -90):.0f} dB while only A1's own recording plays")
+    tp = os.path.join(WORK, "tolane.cutgenie.json")
+    u3 = dict(clip(3, "a", 0, 4, 1.2), lane=2, audioDetached=True); u4 = dict(clip(4, "h", 0, 4, 1.2), lane=1)
+    json.dump({"version": 1, "name": "tolane", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}, {"id": "h", "path": hlg}],
+               "clips": [], "upperClips": [u3, u4],
+               "audioClips": [{"id": "au1", "asset": "b", "name": "voice", "lane": 1, "offset": 1.2, "sourceIn": 0.5, "duration": 4, "gainDb": -2, "link": "c3"}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(tp, "w"))
+    ctl("open", f"path={tp}"); ctl("to_lane", "clip=c3", "lane=0", "at=1.2"); pj = ctl("get_project").get("project", {})
+    v1 = pj.get("clips", []); up = pj.get("upperClips", [])
+    ok = (len(v1) == 1 and v1[0]["offset"] == 0 and (v1[0].get("audioSource") or {}).get("asset") == "b"
+          and abs(v1[0]["audioSource"]["sourceIn"] - 0.5) < 1e-6 and len(up) == 1 and abs(up[0]["offset"] - 1.2) < 1e-6)
+    check("tolane", ok, f"V1 starts at {v1[0]['offset'] if v1 else '-'}, sound {(v1[0].get('audioSource') or {}).get('asset') if v1 else '-'}, V2 at {up[0]['offset'] if up else '-'}")
+    ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
+    check("selectall", sa.get("selected") == 3, f"{sa.get('selected')} of 3 items (V3 clip, V2 clip, A1 recording)")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)

@@ -187,7 +187,13 @@ public final class Editor: ObservableObject {
     public func resetMeter() { let m = meter; m.update(peak: m.meterDb, rms: m.rmsDb, lufs: m.momentaryLUFS, hold: m.peakHoldDb, max: -90, over: false) }
     public func updateMeter() {
         let p = Double(AudioDebug.meter); AudioDebug.meter = 0
-        let e = AudioDebug.sumSq, k = AudioDebug.kSumSq, n = AudioDebug.count
+        // every sound track adds its energy; frames are counted by the main sound, or (when it has nothing to play, e.g. the
+        // camera sound was removed and A1 is a separate recording) by the busiest sound track
+        let lanes = built.map { Array($0.laneAudio.values) } ?? []
+        var n = AudioDebug.count
+        if n == 0 { n = lanes.map { $0.frameCount }.max() ?? 0 }
+        for l in lanes { l.frameCount = 0 }
+        let e = AudioDebug.sumSq, k = AudioDebug.kSumSq
         AudioDebug.sumSq = 0; AudioDebug.kSumSq = 0; AudioDebug.count = 0
         let m = meter
         let over = m.overload || AudioDebug.overs > 0; AudioDebug.overs = 0
@@ -2310,7 +2316,11 @@ public final class Editor: ObservableObject {
             return try await run("drag_edit", ["clip": id, "mode": "move", "delta": n * frame, "magnetic": false])
         case "select_items":
             // ids=a,b,c (clip or graphic ids)  [add=true]   or  all=true
-            if flag(c, "all") { selection = Set(project.clips.map { $0.id } + (project.overlays ?? []).map { $0.id }) }
+            if flag(c, "all") {
+                // everything on every track that isn't locked: V1, V2+, graphics and sound clips
+                selection = Set((project.clips + (project.upperClips ?? [])).map { $0.id } + (project.overlays ?? []).map { $0.id }
+                                + (project.audioClips ?? []).map { $0.id }).filter { lockedTrack(of: $0) == nil }
+            }
             else {
                 let ids = (str(c, "ids") ?? "").split(separator: ",").map(String.init)
                 selection = flag(c, "add") ? selection.union(ids) : Set(ids)
@@ -2840,14 +2850,31 @@ public final class Editor: ObservableObject {
             } else if let i = ups.firstIndex(where: { $0.id == id }) {
                 var x = ups[i]
                 if lane == 0 {
-                    x.lane = nil; x.offset = at
+                    // magnetic V1: after the last clip (or on an empty V1) the clip joins the end of the storyline, no gap and
+                    // nothing else moves; dropped inside the storyline it goes in at the nearest cut and later items make room
+                    let v1 = project.clips.sorted { $0.offset < $1.offset }
+                    let end = v1.last.map { $0.offset + $0.duration } ?? 0
+                    let place: Double
+                    if magnetic {
+                        if at >= end - 0.0001 { place = end }
+                        else { place = v1.first { $0.offset + $0.duration / 2 > at }?.offset ?? end }
+                    } else { place = at }
+                    let insert = place < end - 0.0001
+                    let d = place - x.offset
+                    x.lane = nil; x.offset = place
+                    // its sound comes with it: a separate recording linked to it (a WAV) becomes its sound, else its own sound
                     let linked = (project.audioClips ?? []).filter { $0.link == id }
-                    if !linked.isEmpty { x.audioDetached = nil }      // its own sound joins it again under V1
+                    if let w = linked.first(where: { $0.asset != x.asset }) ?? linked.first {
+                        x.audioDetached = nil
+                        let srcIn = max(0, w.sourceIn + (ups[i].offset - w.offset))
+                        x.audioSource = w.asset == x.asset && abs(srcIn - x.sourceIn) < 0.0005 ? nil : AudioSource(asset: w.asset, sourceIn: srcIn)
+                        x.audio.gainDb = w.gainDb
+                    }
                     try await mutate { p in
                         p.upperClips?.remove(at: i)
                         p.audioClips?.removeAll { $0.link == id }
-                        self.splitAt(&p, at)
-                        self.rippleAfter(&p, from: at, by: x.duration, except: nil)
+                        if insert { self.rippleAfter(&p, from: place, by: x.duration, except: nil) }
+                        self.shiftConnected(&p, clip: id, by: d)
                         p.clips.append(x); p.clips.sort { $0.offset < $1.offset }
                     }
                 } else {
