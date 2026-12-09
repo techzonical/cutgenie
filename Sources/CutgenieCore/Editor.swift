@@ -1191,8 +1191,9 @@ public final class Editor: ObservableObject {
     /// everything an edge can snap to (Final Cut snapping): start of the timeline, playhead, markers, and the edges of
     /// every clip, layer and sound clip on every track, except the items being dragged (and sound linked to them)
     public func snapPoints(excluding ex: Set<String>) -> [Double] {
-        var m: [Double] = [0, playhead]
+        var m: [Double] = [0, playhead, project.totalDuration]
         m += (project.markers ?? []).map { $0.time }
+        for t in project.titles where !ex.contains(t.id) { m += [t.at, t.at + t.duration] }
         for c in project.clips + (project.upperClips ?? []) where !ex.contains(c.id) { m += [c.offset, c.offset + c.duration] }
         for o in project.overlays ?? [] where !ex.contains(o.id) { m += [o.offset, o.offset + o.duration] }
         for a in project.audioClips ?? [] where !ex.contains(a.id) && !(a.link.map { ex.contains($0) } ?? false) { m += [a.offset, a.offset + a.duration] }

@@ -1159,11 +1159,16 @@ struct TimelineCanvas: View {
     func snapMove(_ raw: Double, _ d: Double, _ ex: Set<String>) -> Double {
         let (a, sa) = snapT(raw, ex), (b0, sb) = snapT(raw + d, ex), b = b0 - d
         var r = raw
-        if sa && (!sb || abs(a - raw) <= abs(b - raw)) { r = a; snapX = a * pps } else if sb { r = b; snapX = b0 * pps } else { snapX = nil }
+        if sa && (!sb || abs(a - raw) <= abs(b - raw)) { r = a; setSnap(a * pps) } else if sb { r = b; setSnap(b0 * pps) } else { setSnap(nil) }
         return max(0, r)
     }
     func snapEdge(_ t: Double, _ ex: Set<String>) -> Double {
-        let (r, s) = snapT(t, ex); snapX = s ? r * pps : nil; return r
+        let (r, s) = snapT(t, ex); setSnap(s ? r * pps : nil); return r
+    }
+    /// shows the snap line; the moment something sticks to a new point, a Force Touch trackpad gives a small click
+    func setSnap(_ x: Double?) {
+        if let x, snapX.map({ abs($0 - x) > 0.5 }) ?? true { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        snapX = x
     }
 
     nonisolated(unsafe) static var committing = false
@@ -1686,7 +1691,7 @@ struct TimelineCanvas: View {
                 editor.preview = editor.dragResult(m, clip: s.id, delta: dt, magnetRange: editor.snapping ? Self.snapPx / pps : 0)
                 if let pv = editor.preview, editor.snapping {
                     let pts = editor.snapPoints(excluding: [s.id])
-                    snapX = [pv.offset, pv.offset + pv.duration].first { e in pts.contains { abs($0 - e) < 0.0005 } }.map { $0 * pps }
+                    setSnap([pv.offset, pv.offset + pv.duration].first { e in pts.contains { abs($0 - e) < 0.0005 } }.map { $0 * pps })
                 }
                 // magnetic move: show where the clip will drop in (the other clips close up around it)
                 if m == .move && editor.magnetic && !dupDrag && !(startRow == .audio && { if case .alane? = panel.rowAt(loc.y) { return true }; return false }()) {

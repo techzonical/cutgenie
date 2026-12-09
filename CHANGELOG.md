@@ -11,6 +11,12 @@
 - Fixed: ⌘A (and ⌃A) selected only V1 clips and graphics; it now selects everything on every unlocked track.
 - Fixed: resizing a track could change the previous track you resized. The edge you grab now lights up.
 - The timeline's tool strip shows each tool's name at once beside the button.
+- New: a clip with linked sound can be dragged to any video track (V1 ↔ V2+, V2 ↔ V3...); the sound stays linked and
+  moves with it.
+- New: drag a track's name (V2 and up, A2 and up) to move the whole track. Right-click a track name to add a track
+  above it, move it up or down, or delete it when it's empty (`move_track`, `delete_track`, `add_track above=`).
+- Snapping: things also stick to titles and the end of the timeline, and a Force Touch trackpad gives a small click
+  the moment something snaps.
 
 ## 26.1.3 (9 December 2026)
 
