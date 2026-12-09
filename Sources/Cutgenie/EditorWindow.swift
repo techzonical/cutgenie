@@ -307,6 +307,9 @@ struct TimelinePanel: View {
     @ObservedObject var vp: ViewportState
     @State private var wfTick = 0
     @State private var resizeStart: (String, Double)? = nil
+    @State private var trackDrag: String? = nil          // track whose name is being dragged to move it
+    @State private var trackDrop: String? = nil          // the track it would take the place of
+    func movable(_ n: String) -> Bool { (Int(n.dropFirst()) ?? 1) >= 2 }      // V1 and A1 stay where they are
     @State private var resizeOrigin: CGPoint? = nil        // where the current resize drag started (tells a new drag from an old one)
     @State private var resizeHover: String? = nil          // track edge under the pointer ("V2 top"): drawn as a line
     @State private var monitor: Any?
@@ -527,12 +530,27 @@ struct TimelinePanel: View {
                             resetHeight: { var d = editor.project.trackHeights ?? [:]; d[name] = nil; editor.project.trackHeights = d.isEmpty ? nil : d })
                     .equatable()
                     .frame(width: labelW, height: height(r)).background(Color(white: r == .video ? 0.17 : 0.14))
+                    .overlay { if trackDrop == name, trackDrag != name { RoundedRectangle(cornerRadius: 3).stroke(Brand.accent, lineWidth: 2).padding(1) } }
+                    .opacity(trackDrag == name ? 0.55 : 1)
+                    // drag a track's name up or down to move the track (V2 and up, A2 and up)
+                    .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("labelrows"))
+                        .onChanged { v in
+                            guard movable(name) else { return }
+                            trackDrag = name
+                            let t = rowAt(v.location.y + rulerH).map { self.name($0) }
+                            trackDrop = t.flatMap { $0.first == name.first && movable($0) ? $0 : nil }
+                        }
+                        .onEnded { _ in
+                            if let to = trackDrop, to != name { Task { _ = await editor.handle(["cmd": "move_track", "track": name, "to": to]) } }
+                            trackDrag = nil; trackDrop = nil
+                        })
                     .overlay(alignment: .bottom) { resizeHandle(r, name, top: false) }
                     .overlay(alignment: .top) { resizeHandle(r, name, top: true) }
                     .overlay(Rectangle().frame(height: 0.5).foregroundStyle(Color.black), alignment: .bottom)
             }
             }
             .fixedSize(horizontal: false, vertical: true)       // full height of all tracks, never squeezed or centred
+            .coordinateSpace(name: "labelrows")
             .offset(y: -editor.scrollY)
             .frame(maxHeight: .infinity, alignment: .top).clipped()
         }
@@ -2252,8 +2270,22 @@ struct TrackHeader: View, Equatable {
             Button("Make slimmer") { editor.setTrackHeight(name, height - 30) }
             Button("Reset height") { resetHeight() }
             Divider()
-            Button("New video track") { run(["cmd": "add_track", "kind": "graphics"]) }
-            Button("New audio track") { run(["cmd": "add_track", "kind": "audio"]) }
+            let n = Int(name.dropFirst()) ?? 1
+            if isVideo {
+                Button("New video track above") { run(["cmd": "add_track", "kind": "graphics", "above": name]) }
+                if n >= 2 {
+                    Button("Move track up") { run(["cmd": "move_track", "track": name, "to": "V\(n + 1)"]) }
+                    if n >= 3 { Button("Move track down") { run(["cmd": "move_track", "track": name, "to": "V\(n - 1)"]) } }
+                }
+            } else {
+                Button("New audio track below") { run(["cmd": "add_track", "kind": "audio", "above": name]) }
+                if n >= 2 {
+                    if n >= 3 { Button("Move track up") { run(["cmd": "move_track", "track": name, "to": "A\(n - 1)"]) } }
+                    Button("Move track down") { run(["cmd": "move_track", "track": name, "to": "A\(n + 1)"]) }
+                }
+            }
+            if n >= 2 { Button("Delete track (if empty)") { run(["cmd": "delete_track", "track": name]) } }
+            Divider()
             Button("Remove empty tracks at the top") { run(["cmd": "remove_empty_tracks"]) }
         }
     }

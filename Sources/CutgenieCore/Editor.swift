@@ -1382,6 +1382,33 @@ public final class Editor: ObservableObject {
         align(&p.clips, old: before.clips)
         if var u = p.upperClips { align(&u, old: before.upperClips ?? []); p.upperClips = u }
     }
+    /// "V3" -> (video, lane 2); "A3" -> (audio, lane 3)
+    func trackRef(_ t: String) throws -> (Bool, Int) {
+        let u = t.uppercased(); guard let n = Int(u.dropFirst()), n >= 1, u.first == "V" || u.first == "A" else { throw RenderError.message("track names look like V2 or A3") }
+        return u.first == "V" ? (true, n - 1) : (false, n)
+    }
+    func trackName(_ video: Bool, _ lane: Int) -> String { video ? "V\(lane + 1)" : "A\(lane)" }
+    /// highest track in use or shown: video lanes from 1 (V2), sound lanes from 1 (A1)
+    func maxLane(_ p: Project, video: Bool) -> Int {
+        video ? max(p.gfxLanes ?? 0, (p.upperClips ?? []).map { $0.lane ?? 1 }.max() ?? 0, (p.overlays ?? []).map { $0.lane }.max() ?? 0)
+              : max(1 + (p.audioLanes ?? 0), (p.audioClips ?? []).map { $0.lane }.max() ?? 1)
+    }
+    /// renumbers tracks: everything on lane k goes to map[k] (clips, graphics, sound, and the settings kept by track name)
+    func remapTracks(_ p: inout Project, video: Bool, _ map: [Int: Int], drop: Int? = nil) {
+        func name(_ l: Int) -> String { trackName(video, l) }
+        var names: [String: String] = [:]
+        for (a, b) in map { names[name(a)] = name(b); if video { names[name(a) + " SOUND"] = name(b) + " SOUND" } }
+        let dropped = drop.map { video ? [name($0), name($0) + " SOUND"] : [name($0)] } ?? []
+        func rn(_ x: String) -> String { names[x] ?? x }
+        if video {
+            if var u = p.upperClips { for k in u.indices { if let m = map[u[k].lane ?? 1] { u[k].lane = m } }; p.upperClips = u }
+            if var o = p.overlays { for k in o.indices where o[k].lane >= 1 { if let m = map[o[k].lane] { o[k].lane = m } }; p.overlays = o }
+        } else if var a = p.audioClips { for k in a.indices { if let m = map[a[k].lane] { a[k].lane = m } }; p.audioClips = a }
+        if let h = p.hiddenTracks { p.hiddenTracks = h.filter { !dropped.contains($0) }.map(rn) }
+        if let u = p.unsynced { p.unsynced = u.filter { !dropped.contains($0) }.map(rn) }
+        if let th = p.trackHeights { var n: [String: Double] = [:]; for (k, v) in th where !dropped.contains(k) { n[rn(k)] = v }; p.trackHeights = n }
+        if !video, let ta = p.trackAudio { var n: [String: AudioChain] = [:]; for (k, v) in ta where !dropped.contains(k) { n[rn(k)] = v }; p.trackAudio = n }
+    }
     /// gaps shorter than one frame between two video clips on one track: (track, time of the gap) - V1 = 0, V2 = 1...
     public func tinyGaps() -> [(lane: Int, at: Double)] {
         let f = 1 / exactFPS
@@ -3084,9 +3111,45 @@ public final class Editor: ObservableObject {
                 p.unsynced = u.isEmpty ? nil : u.sorted()
             }
             return ["track": tr, "on": on]
+        case "move_track":
+            // track=V3 to=V2 (video V2 and up) or track=A3 to=A2 (audio A2 and up): the track and everything on it
+            // (clips, graphics, sound, height, hide / lock, track effects) takes that place; the tracks between shift over
+            let (v, from) = try trackRef(try need(str(c, "track"), "track")), (v2, to) = try trackRef(try need(str(c, "to"), "to"))
+            guard v == v2 else { throw RenderError.message("A video track can only move among video tracks, a sound track among sound tracks") }
+            let lo = v ? 1 : 2, hi = maxLane(project, video: v)
+            guard from >= lo, to >= lo, from <= hi, to <= hi else { throw RenderError.message(v ? "V1 is the main storyline and stays at the bottom; V2 and up can move" : "A1 is the main sound and stays first; A2 and up can move") }
+            guard from != to else { return ["track": str(c, "track")!] }
+            var order = Array(lo...hi); order.remove(at: from - lo); order.insert(from, at: to - lo)
+            var map: [Int: Int] = [:]; for (k, l) in order.enumerated() { map[l] = lo + k }
+            try await mutate { p in self.remapTracks(&p, video: v, map) }
+            return ["track": trackName(v, to)]
+        case "delete_track":
+            // track=V3 | A3 : removes an EMPTY track; the tracks above it move down one
+            let (v, n) = try trackRef(try need(str(c, "track"), "track"))
+            guard n >= (v ? 1 : 2) else { throw RenderError.message(v ? "V1 can't be removed" : "A1 can't be removed") }
+            let used = v ? ((project.upperClips ?? []).contains { ($0.lane ?? 1) == n } || (project.overlays ?? []).contains { $0.lane == n })
+                         : (project.audioClips ?? []).contains { $0.lane == n }
+            if used { throw RenderError.message("\(trackName(v, n)) isn't empty - move or delete what's on it first") }
+            let hi = maxLane(project, video: v)
+            var map: [Int: Int] = [:]; if n < hi { for l in (n + 1)...hi { map[l] = l - 1 } }
+            try await mutate { p in
+                self.remapTracks(&p, video: v, map, drop: n)
+                if v { p.gfxLanes = max(0, hi - 1) } else { p.audioLanes = max(0, hi - 2) }
+            }
+            return ["deleted": trackName(v, n)]
         case "add_track":
-            // kind=audio|graphics : show one more empty track
+            // kind=audio|graphics : show one more empty track. above=V2 (or A2): put the new track there; the others move up
             let k = str(c, "kind") ?? "audio"
+            if let a = str(c, "above") {
+                let (v, n) = try trackRef(a)
+                let lo = v ? 1 : 2, pos = max(lo, v ? n + 1 : n + 1), hi = maxLane(project, video: v)
+                var map: [Int: Int] = [:]; if pos <= hi { for l in pos...hi { map[l] = l + 1 } }
+                try await mutate { p in
+                    self.remapTracks(&p, video: v, map)
+                    if v { p.gfxLanes = hi + 1 } else { p.audioLanes = hi }
+                }
+                return ["track": trackName(v, pos)]
+            }
             try await mutate { p in
                 if k == "audio" { p.audioLanes = max(p.audioLanes ?? 0, Set((p.audioClips ?? []).map { $0.lane }).max().map { $0 - 1 } ?? 0) + 1 }
                 else { p.gfxLanes = max(p.gfxLanes ?? 0, (p.overlays ?? []).map { $0.lane }.max() ?? 0) + 1 }

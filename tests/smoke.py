@@ -17,6 +17,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   selectall select all takes clips on every track (V1, V2+, sound clips), not only V1
   tolane2   a clip moved from V3 to the end of V1 leaves V2 and the music where they were
   linkmove  a V1 clip with a linked recording moves to V3 and back: the recording stays linked and in sync
+  tracks    move V3 to V2 (clips, hide setting and height go along), insert a track above V2, delete an empty track
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -228,6 +229,22 @@ try:
     ctl("to_lane", "clip=c1", "lane=0", "at=2"); pj = ctl("get_project").get("project", {}); v1 = pj.get("clips", [])
     back_ok = v1 and v1[0]["offset"] == 0 and (v1[0].get("audioSource") or {}).get("asset") == "b" and abs(v1[0]["audioSource"]["sourceIn"] - 0.5) < 1e-6
     check("linkmove", bool(up_ok and back_ok), f"to V3: clip and sound at {up[0]['offset'] if up else '-'} / {ac[0]['offset'] if ac else '-'}, linked {bool(ac and ac[0].get('link'))}; back on V1 with its sound {bool(back_ok)}")
+    kp = os.path.join(WORK, "tracks.cutgenie.json")
+    json.dump({"version": 1, "name": "tracks", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "h", "path": hlg}],
+               "clips": [clip(1, "a", 0, 3, 0)], "upperClips": [dict(clip(2, "h", 0, 2, 0), lane=1), dict(clip(3, "a", 0, 2, 0), lane=2)],
+               "hiddenTracks": ["V3"], "trackHeights": {"V3": 90},
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(kp, "w"))
+    ctl("open", f"path={kp}"); m = ctl("move_track", "track=V3", "to=V2"); pj = ctl("get_project").get("project", {})
+    lanes = {u["id"]: u.get("lane") for u in pj.get("upperClips", [])}
+    mv = m.get("ok") is True and lanes == {"c2": 2, "c3": 1} and pj.get("hiddenTracks") == ["V2"] and pj.get("trackHeights", {}).get("V2") == 90
+    ad = ctl("add_track", "kind=graphics", "above=V2"); pj = ctl("get_project").get("project", {})
+    lanes2 = {u["id"]: u.get("lane") for u in pj.get("upperClips", [])}
+    ins = ad.get("track") == "V3" and lanes2 == {"c2": 3, "c3": 1}
+    de = ctl("delete_track", "track=V3"); pj = ctl("get_project").get("project", {})
+    lanes3 = {u["id"]: u.get("lane") for u in pj.get("upperClips", [])}
+    full = ctl("delete_track", "track=V2")
+    dl = de.get("ok") is True and lanes3 == {"c2": 2, "c3": 1} and full.get("ok") is False
+    check("tracks", mv and ins and dl, f"move {mv} {lanes}, insert {ins} {lanes2}, delete {dl} {lanes3}")
     ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
     check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
 finally:
