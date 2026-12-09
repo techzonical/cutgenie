@@ -19,6 +19,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   linkmove  a V1 clip with a linked recording moves to V3 and back: the recording stays linked and in sync
   tracks    move V3 to V2 (clips, hide setting and height go along), insert a track above V2, delete an empty track
   shadow    a picture-in-picture shadow can point any way: at 315° it falls up-left, not down-right
+  presets   a clip's look (size, shadow) saved as a preset comes back when applied, and the preset can be deleted
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -254,6 +255,12 @@ try:
     fs = frame(1.0, "shadow.png")
     ul, dr = px(fs, 455, 250), px(fs, 1465, 830)       # just outside the half-size picture: up-left corner, down-right corner
     check("shadow", ul < 40 and dr > 150, f"up-left {ul:.0f} (shadow), down-right {dr:.0f} (clear)")
+    sv = ctl("save_clip_preset", "clip=c2", "name=smoke look")
+    ctl("pip", "clip=c2", "scale=1", "shadow=0,0,0,135"); cleared = px(frame(1.0, "cleared.png"), 455, 250)
+    ap = ctl("apply_clip_preset", "name=smoke look", "ids=c2"); back = px(frame(1.0, "preset.png"), 455, 250)
+    dl = ctl("delete_clip_preset", "name=smoke look")
+    check("presets", sv.get("ok") is True and ap.get("ok") is True and cleared > 60 and back < 40 and "smoke look" not in dl.get("presets", ["x"]),
+          f"cleared corner {cleared:.0f}, after preset {back:.0f}, deleted {'smoke look' not in dl.get('presets', ['x'])}")
     ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
     check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
 finally:

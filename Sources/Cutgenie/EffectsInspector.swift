@@ -458,6 +458,12 @@ struct LayerEffects: View {
 
 // Picture-in-picture controls for a video clip on V2+ (B-roll over the A-roll).
 struct PipControls: View {
+    @State private var presetTick = 0
+    func askName(_ title: String) -> String? {
+        let a = NSAlert(); a.messageText = title; a.addButton(withTitle: "Save"); a.addButton(withTitle: "Cancel")
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24)); a.accessoryView = f; a.window.initialFirstResponder = f
+        return a.runModal() == .alertFirstButtonReturn && !f.stringValue.isEmpty ? f.stringValue : nil
+    }
     @ObservedObject var editor: Editor
     @ObservedObject var dragState: DragState
     @ObservedObject var live: LiveState
@@ -666,8 +672,24 @@ struct PipControls: View {
                         Button("Bottom right, 35 %") { editor.liveUpper([id]) { x in x = ClipXf(); x.scale = 0.35; x.position = [52, -28] }; done() }
                         Button("Left half") { editor.liveUpper([id]) { x in x = ClipXf(); x.crop = [0.25, 0.25, 0, 0]; x.position = [-44.4, 0] }; done() }
                         Button("Right half") { editor.liveUpper([id]) { x in x = ClipXf(); x.crop = [0.25, 0.25, 0, 0]; x.position = [44.4, 0] }; done() }
-                    } label: { Label("Layout presets", systemImage: "rectangle.3.group").font(.caption) }
-                    .menuStyle(.borderlessButton).fixedSize().foregroundStyle(.secondary).help("Quick picture-in-picture layouts")
+                        let _ = presetTick
+                        if !Editor.clipPresetNames.isEmpty {
+                            Divider()
+                            ForEach(Editor.clipPresetNames, id: \.self) { n in
+                                Button(n) { Task { _ = await editor.handle(["cmd": "apply_clip_preset", "name": n, "ids": (editor.selection.isEmpty ? [id] : Array(editor.selection)).joined(separator: ",")]) } }
+                            }
+                        }
+                        Divider()
+                        Button("Save this look as a preset…") {
+                            if let n = askName("Preset name (crop, shadow, mask, position, size and keyframes)") {
+                                Task { _ = await editor.handle(["cmd": "save_clip_preset", "clip": id, "name": n]); presetTick += 1 }
+                            }
+                        }
+                        if !Editor.clipPresetNames.isEmpty {
+                            Menu("Delete preset") { ForEach(Editor.clipPresetNames, id: \.self) { n in Button(n) { Task { _ = await editor.handle(["cmd": "delete_clip_preset", "name": n]); presetTick += 1 } } } }
+                        }
+                    } label: { Label("Presets", systemImage: "rectangle.3.group").font(.caption) }
+                    .menuStyle(.borderlessButton).fixedSize().foregroundStyle(.secondary).help("Layouts, and looks you saved: apply one to the selected clips")
                 }
                 InspectorSection("Transform", key: "pip.transform", open: true, changed: !(x.position == nil && x.scale == nil && x.rotation == nil && x.opacity == nil) || hasKeys(["position", "scale", "rotation", "opacity"]),
                                  reset: { editor.liveUpper([id]) { x in x.position = nil; x.scale = nil; x.rotation = nil; x.opacity = nil

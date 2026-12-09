@@ -832,6 +832,12 @@ public final class Editor: ObservableObject {
     // effect presets (saved for all projects)
     public struct FXPreset: Codable { public var effects: [LayerEffect]?; public var crop: [Double]?; public var blend: String?; public var fadeIn: Double?; public var fadeOut: Double?
         public var buildIn: Build?; public var buildOut: Build?; public var mask: MaskSpec?; public var behaviours: [Behaviour]? }
+    // your own clip looks (Effects ▸ Presets ▸ Save): crop, drop shadow, mask, position, size, rotation, opacity and their
+    // keyframes, kept on this Mac (like saved titles) so every project can use them
+    public static var clipPresetNames: [String] { (UserDefaults.standard.dictionary(forKey: "clipPresets") ?? [:]).keys.sorted() }
+    static func clipPreset(_ name: String) -> ClipXf? {
+        ((UserDefaults.standard.dictionary(forKey: "clipPresets") ?? [:])[name] as? Data).flatMap { try? JSONDecoder().decode(ClipXf.self, from: $0) }
+    }
     public static var presetNames: [String] { (UserDefaults.standard.dictionary(forKey: "fxPresets") ?? [:]).keys.sorted() }
     public static func savePreset(_ name: String, from o: Overlay) {
         var d = UserDefaults.standard.dictionary(forKey: "fxPresets") ?? [:]
@@ -3112,6 +3118,31 @@ public final class Editor: ObservableObject {
                 p.unsynced = u.isEmpty ? nil : u.sorted()
             }
             return ["track": tr, "on": on]
+        case "save_clip_preset":
+            // clip=<id on V2+> name=<preset name> : keeps the clip's whole look under that name (replaces one of the same name)
+            let id = try need(str(c, "clip"), "clip"), nm = try need(str(c, "name"), "name").trimmingCharacters(in: .whitespaces)
+            guard !nm.isEmpty else { throw RenderError.message("Give the preset a name") }
+            guard let x = (project.upperClips ?? []).first(where: { $0.id == id })?.xf ?? (project.clips.first { $0.id == id }?.xf) else { throw RenderError.message("That clip has no crop, shadow, mask or position to save yet") }
+            var d = UserDefaults.standard.dictionary(forKey: "clipPresets") ?? [:]
+            d[nm] = try JSONEncoder().encode(x); UserDefaults.standard.set(d, forKey: "clipPresets")
+            return ["saved": nm, "presets": Editor.clipPresetNames]
+        case "apply_clip_preset":
+            // name= [ids= default: selection] : gives those clips (V2+) the saved look
+            let nm = try need(str(c, "name"), "name")
+            guard let x = Editor.clipPreset(nm) else { throw RenderError.message("No preset called \(nm)") }
+            let ids = (str(c, "ids").map { $0.split(separator: ",").map(String.init) } ?? Array(selection.isEmpty ? Set([selectedClip].compactMap { $0 }) : selection))
+                .filter { id in (project.upperClips ?? []).contains { $0.id == id } }
+            guard !ids.isEmpty else { throw RenderError.message("Select a clip on V2 or above to apply \(nm) to") }
+            try refuseIfLocked(ids)
+            liveUpper(ids) { $0 = x }
+            commitLive()
+            return ["applied": nm, "clips": ids]
+        case "delete_clip_preset":
+            let nm = try need(str(c, "name"), "name")
+            var d = UserDefaults.standard.dictionary(forKey: "clipPresets") ?? [:]; d[nm] = nil; UserDefaults.standard.set(d, forKey: "clipPresets")
+            return ["presets": Editor.clipPresetNames]
+        case "clip_presets":
+            return ["presets": Editor.clipPresetNames]
         case "move_track":
             // track=V3 to=V2 (video V2 and up) or track=A3 to=A2 (audio A2 and up): the track and everything on it
             // (clips, graphics, sound, height, hide / lock, track effects) takes that place; the tracks between shift over
