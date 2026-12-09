@@ -717,17 +717,23 @@ struct PipControls: View {
                             if k == "none" { m.maskKind = nil; m.mask = nil; m.keys?["mask"] = nil; return }
                             m.maskKind = k
                             if m.mask == nil {   // start from a centred shape that fits the frame
-                                m.mask = k == "circle" ? [0, 0, 70, 70, 0, 0] : [0, 0, aspect * 100, 100, 6, 0]
+                                m.mask = k == "circle" ? [0, 0, 70, 70, 0, 0] : k == "rect" ? [0, 0, aspect * 100, 100, 6, 0]
+                                       : k == "wipe" ? [0, 0, 0, 0, 0, 2, 90] : [0, 0, 70, 70, 0, 0, 0]
                             }
                         }; done() })) {
                         Text("None").tag("none"); Text("Rounded rectangle").tag("rect"); Text("Circle").tag("circle")
+                        Text("Diamond").tag("diamond"); Text("Triangle").tag("triangle"); Text("Hexagon").tag("hexagon")
+                        Text("Star").tag("star"); Text("Heart").tag("heart"); Text("Wipe (straight edge)").tag("wipe")
                     }.font(.caption).help("Show the picture inside a shape. Animate it with the diamonds to grow or shrink it.")
                     if x.maskKind != nil {
                         krow("Centre X", "mask", 0, -PW...PW, k: u, unit: "px")
                         krow("Centre Y", "mask", 1, -PH...PH, k: u, unit: "px")
-                        krow("Width", "mask", 2, 0...(aspect * 100 * u), k: u, unit: "px")
-                        krow("Height", "mask", 3, 0...(100 * u), k: u, unit: "px")
+                        if x.maskKind != "wipe" {
+                            krow("Width", "mask", 2, 0...(aspect * 100 * u), k: u, unit: "px")
+                            krow("Height", "mask", 3, 0...(100 * u), k: u, unit: "px")
+                        }
                         if x.maskKind == "rect" { krow("Corners", "mask", 4, 0...(50 * u), k: u, unit: "px") }
+                        if Renderer.pathMasks.contains(x.maskKind ?? "") { krow(x.maskKind == "wipe" ? "Angle" : "Rotation", "mask", 6, -180...180, k: 1, unit: "°") }
                         krow("Feather", "mask", 5, 0...(10 * u), k: u, unit: "px")
                     }
                 }

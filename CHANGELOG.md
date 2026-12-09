@@ -17,6 +17,12 @@
   above it, move it up or down, or delete it when it's empty (`move_track`, `delete_track`, `add_track above=`).
 - Snapping: things also stick to titles and the end of the timeline, and a Force Touch trackpad gives a small click
   the moment something snaps.
+- Drop shadow on clips (V2+) has an Angle: point it any way, 0-360°. Older projects keep their down-right shadow.
+- Save your own clip looks: Effects ▸ Presets ▸ Save this look as a preset… keeps the crop, shadow, mask, position, size,
+  rotation, opacity and their keyframes; pick it from the same menu to give other clips that look
+  (`save_clip_preset`, `apply_clip_preset`, `delete_clip_preset`).
+- More mask shapes: diamond, triangle, hexagon, star, heart and wipe (a straight soft edge, for split screens), each with
+  a rotation (`clip_mask kind=… rotation=`).
 
 ## 26.1.3 (9 December 2026)
 

@@ -742,11 +742,11 @@ public final class Editor: ObservableObject {
     }
     /// mask arguments of clip_mask / pip (px at the project's size) onto a clip's transform; with at= a keyframe
     func maskArgs(_ c: [String: Any], _ id: String) throws {
-        let names = [("x", "mask_x"), ("y", "mask_y"), ("w", "mask_w"), ("h", "mask_h"), ("radius", "radius"), ("feather", "feather")]
+        let names = [("x", "mask_x"), ("y", "mask_y"), ("w", "mask_w"), ("h", "mask_h"), ("radius", "radius"), ("feather", "feather"), ("rotation", "mask_rotation")]
         let kind = str(c, "kind") ?? str(c, "mask")
         let given = names.enumerated().compactMap { i, n -> (Int, Double)? in (num(c, n.1) ?? (c["cmd"] as? String == "clip_mask" ? num(c, n.0) : nil)).map { (i, $0) } }
         if kind == nil && given.isEmpty { return }
-        if let kind, !["rect", "circle", "none"].contains(kind) { throw RenderError.message("mask kind must be rect, circle or none") }
+        if let kind, !(["rect", "circle", "none"] + Renderer.pathMasks).contains(kind) { throw RenderError.message("mask kind must be rect, circle, diamond, triangle, hexagon, star, heart, wipe or none") }
         let s = project.settings, u = Double(s.height) / 100, aspect = Double(s.width) / Double(max(1, s.height))
         let at = num(c, "at"), ease = str(c, "ease")
         liveUpper([id]) { x in
@@ -757,7 +757,7 @@ public final class Editor: ObservableObject {
             let local = at ?? 0
             var v = x.value("mask", at: local)
             if v[2] < 0.0001 { v[2] = aspect * 100 }; if v[3] < 0.0001 { v[3] = 100 }
-            for (i, g) in given { v[i] = max(i >= 2 ? 0 : -1e6, g / u) }
+            for (i, g) in given { v[i] = i == 6 ? g : max(i >= 2 ? 0 : -1e6, g / u) }   // rotation is in degrees, the rest in px
             if let at {
                 var ks = x.keys ?? [:]; var k = ks["mask"] ?? []
                 if k.isEmpty, at > self.frame * 0.5 { k.append(Keyframe(t: 0, v: x.value("mask"))) }   // start from the fixed value

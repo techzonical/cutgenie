@@ -20,6 +20,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   tracks    move V3 to V2 (clips, hide setting and height go along), insert a track above V2, delete an empty track
   shadow    a picture-in-picture shadow can point any way: at 315° it falls up-left, not down-right
   presets   a clip's look (size, shadow) saved as a preset comes back when applied, and the preset can be deleted
+  shapes    star and wipe masks: the star's tip shows and the gap between its points is hidden; a wipe keeps one side
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -261,6 +262,16 @@ try:
     dl = ctl("delete_clip_preset", "name=smoke look")
     check("presets", sv.get("ok") is True and ap.get("ok") is True and cleared > 60 and back < 40 and "smoke look" not in dl.get("presets", ["x"]),
           f"cleared corner {cleared:.0f}, after preset {back:.0f}, deleted {'smoke look' not in dl.get('presets', ['x'])}")
+    # star (700 px) over white: top tip shows the bars, the notch between two upper points is clear (white V1)
+    ctl("pip", "clip=c2", "scale=1", "shadow=0,0,0,135")
+    st = ctl("clip_mask", "clip=c2", "kind=star", "w=700", "h=700")
+    fstar = frame(1.0, "star.png")
+    tip, notch = px(fstar, 960, 540 - 300), px(fstar, 960 + 150, 540 - 250)
+    wp = ctl("clip_mask", "clip=c2", "kind=wipe", "w=0", "h=0", "rotation=90", "feather=0")
+    fw = frame(1.0, "wipe.png")
+    left, right = px(fw, 300, 540), px(fw, 1600, 540)
+    check("shapes", st.get("ok") is True and wp.get("ok") is True and tip < 240 and notch > 250 and (left > 250) != (right > 250),
+          f"star tip {tip:.0f}, notch {notch:.0f}; wipe left {left:.0f}, right {right:.0f}")
     ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
     check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
 finally:

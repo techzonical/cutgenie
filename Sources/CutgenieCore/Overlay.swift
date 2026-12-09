@@ -102,7 +102,7 @@ public struct ClipXf: Codable, Equatable {
         case "opacity": return [opacity ?? 1]
         case "crop": return crop ?? [0, 0, 0, 0]
         case "shadow": let v = shadow ?? [0, 30, 12]; return v.count >= 4 ? v : v + [135]   // 4th = angle (older projects: 135° down-right)
-        case "mask": let m = mask ?? []; return (0..<6).map { $0 < m.count ? m[$0] : 0 }
+        case "mask": let m = mask ?? []; return (0..<7).map { $0 < m.count ? m[$0] : 0 }   // x, y, w, h, corners, feather, rotation°
         default: return [0]
         }
     }
