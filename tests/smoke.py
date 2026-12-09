@@ -15,6 +15,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   meter     the level meter moves when the only sound is a separate recording on A1 (camera clip has none)
   tolane    a clip moved from V3 to an empty V1 starts at 0, keeps its linked recording, and other tracks stay put
   selectall select all takes clips on every track (V1, V2+, sound clips), not only V1
+  tolane2   a clip moved from V3 to the end of V1 leaves V2 and the music where they were
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -206,8 +207,17 @@ try:
     ok = (len(v1) == 1 and v1[0]["offset"] == 0 and (v1[0].get("audioSource") or {}).get("asset") == "b"
           and abs(v1[0]["audioSource"]["sourceIn"] - 0.5) < 1e-6 and len(up) == 1 and abs(up[0]["offset"] - 1.2) < 1e-6)
     check("tolane", ok, f"V1 starts at {v1[0]['offset'] if v1 else '-'}, sound {(v1[0].get('audioSource') or {}).get('asset') if v1 else '-'}, V2 at {up[0]['offset'] if up else '-'}")
+    # V3 -> V1 when V1 already has a clip: it joins the end of the storyline; the V2 clip and the sound don't move
+    json.dump({"version": 1, "name": "tolane2", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}, {"id": "h", "path": hlg}],
+               "clips": [clip(1, "b", 0, 3, 0)], "upperClips": [dict(clip(3, "a", 0, 2, 8), lane=2), dict(clip(4, "h", 0, 2, 5), lane=1)],
+               "audioClips": [{"id": "m1", "asset": "b", "name": "music", "lane": 2, "offset": 4, "sourceIn": 0, "duration": 2, "gainDb": 0}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(tp, "w"))
+    ctl("open", f"path={tp}"); ctl("to_lane", "clip=c3", "lane=0", "at=8"); pj = ctl("get_project").get("project", {})
+    v1 = sorted(pj.get("clips", []), key=lambda c: c["offset"]); up = pj.get("upperClips", []); ac = pj.get("audioClips", [])
+    ok = [c["offset"] for c in v1] == [0, 3] and up and abs(up[0]["offset"] - 5) < 1e-6 and ac and abs(ac[0]["offset"] - 4) < 1e-6
+    check("tolane2", bool(ok), f"V1 at {[c['offset'] for c in v1]}, V2 at {up[0]['offset'] if up else '-'}, music at {ac[0]['offset'] if ac else '-'}")
     ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
-    check("selectall", sa.get("selected") == 3, f"{sa.get('selected')} of 3 items (V3 clip, V2 clip, A1 recording)")
+    check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)

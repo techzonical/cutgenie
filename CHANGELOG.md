@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (26.2)
+
+- Fixed: the level meter showed nothing when the sound was a separate recording on A1 (camera sound removed). Every
+  sound track now adds to the meter.
+- Fixed: moving a clip from V2+ down to V1 put it where it was dropped (leaving a gap on an empty V1) and pushed
+  everything on every track right by the clip's length. It now joins the end of the storyline (0 on an empty V1) and
+  nothing else moves; dropped inside the storyline it goes in at the nearest cut. A separate recording linked to it
+  stays with it as its sound (it used to be removed).
+- Fixed: ⌘A (and ⌃A) selected only V1 clips and graphics; it now selects everything on every unlocked track.
+- Fixed: resizing a track could change the previous track you resized. The edge you grab now lights up.
+- The timeline's tool strip shows each tool's name at once beside the button.
+
 ## 26.1.3 (9 December 2026)
 
 - Versions now read year.feature.fix. Earlier releases renamed: 0.1.0 → 26.1.0, 0.1.1 → 26.1.1, 0.1.2 → 26.1.2.
