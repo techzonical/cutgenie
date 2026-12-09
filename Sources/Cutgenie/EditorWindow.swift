@@ -33,10 +33,10 @@ struct ContentView: View {
     }
 
     // toolbar button; keys are handled centrally (KeyHandler), so no keyboardShortcut here
-    func icon(_ symbol: String, _ tip: String, _ k: KeyEquivalent? = nil, _ m: EventModifiers = [], action: @escaping () -> Void) -> some View {
+    func icon(_ symbol: String, _ tip: String, _ k: KeyEquivalent? = nil, _ m: EventModifiers = [], strip: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 26, height: 22).contentShape(Rectangle()) }
             .buttonStyle(.borderless)
-            .help(tip)                      // macOS tooltip at the pointer; no hover state that could swallow clicks
+            .modifier(InstantTip(text: tip, strip: strip))   // timeline strip: shows at once beside the button; else macOS tooltip
     }
 
     var timecode: String {
@@ -57,7 +57,7 @@ struct ContentView: View {
                 .foregroundStyle(on ? Color.primary : Color.secondary)
                 .background(on ? Brand.chipOn.opacity(0.45) : Color.clear).clipShape(RoundedRectangle(cornerRadius: 4))
         }.buttonStyle(.borderless)
-        .help(tip + (on ? ": on" : ": off"))
+        .modifier(InstantTip(text: tip, strip: true))
     }
     func speedLabel(_ s: Double) -> String { (s == s.rounded() ? String(Int(s)) : String(format: "%g", s)) + "×" }
     func shuttle(_ dir: Int) {   // Final Cut J / K / L
@@ -113,29 +113,29 @@ struct ContentView: View {
     /// editing tools: on the left of the timeline's own bar
     var editTools: some View {
         VStack(spacing: 2) {
-            toggle("cursorarrow", editor.tool == "select", "Select (A)", "a") { editor.tool = "select" }
-            toggle("scissors", editor.tool == "blade", "Blade (B)", "b") { editor.tool = "blade" }
-            toggle("arrow.left.and.right.square", editor.tool == "trim", "Trim (T)", "t") { editor.tool = "trim" }
-            toggle("pencil.tip", editor.tool == "pen", "Pen: volume keyframes (P)", "p") { editor.tool = "pen" }
-            toggle("plus.magnifyingglass", editor.tool == "zoom", "Zoom (Z)", "z") { editor.tool = "zoom" }
-            toggle("hand.raised", editor.tool == "hand", "Hand: drag to move around the timeline (H)", "h") { editor.tool = "hand" }
+            toggle("cursorarrow", editor.tool == "select", "Select tool", "a") { editor.tool = "select" }
+            toggle("scissors", editor.tool == "blade", "Blade tool", "b") { editor.tool = "blade" }
+            toggle("arrow.left.and.right.square", editor.tool == "trim", "Trim tool", "t") { editor.tool = "trim" }
+            toggle("pencil.tip", editor.tool == "pen", "Pen tool", "p") { editor.tool = "pen" }
+            toggle("plus.magnifyingglass", editor.tool == "zoom", "Zoom tool", "z") { editor.tool = "zoom" }
+            toggle("hand.raised", editor.tool == "hand", "Hand tool", "h") { editor.tool = "hand" }
             Divider().frame(width: 20).padding(.vertical, 3)
-            toggle("rectangle.split.3x1.fill", editor.magnetic, "Magnetic timeline (⌥P)", "p") { editor.magnetic.toggle() }
-            toggle("arrow.right.and.line.vertical.and.arrow.left", editor.snapping, "Snapping (N)", "n") { editor.snapping.toggle() }
-            toggle("waveform.path", editor.skimming, "Skimming (S)", "s") { editor.skimming.toggle(); if !editor.skimming { editor.skim(to: nil) } }
+            toggle("rectangle.split.3x1.fill", editor.magnetic, "Magnetic timeline", "p") { editor.magnetic.toggle() }
+            toggle("arrow.right.and.line.vertical.and.arrow.left", editor.snapping, "Snapping", "n") { editor.snapping.toggle() }
+            toggle("waveform.path", editor.skimming, "Skimming", "s") { editor.skimming.toggle(); if !editor.skimming { editor.skim(to: nil) } }
             Divider().frame(width: 20).padding(.vertical, 3)
-            icon("scissors.circle", "Cut at playhead (⌘B)", "b", .command) { run(["cmd": "blade_selected", "at": time]) }
-            icon("arrow.right.to.line.compact", "Trim start to playhead (⌥[)", "[", .option) { run(["cmd": "trim", "clip": editor.selectedClip ?? "", "edge": "start", "to": time], needsClip: true) }
-            icon("arrow.left.to.line.compact", "Trim end to playhead (⌥])", "]", .option) { run(["cmd": "trim", "clip": editor.selectedClip ?? "", "edge": "end", "to": time], needsClip: true) }
-            icon("delete.backward", "Delete (⌫)", .delete) { deleteSelected(ripple: true) }
-            icon("rectangle.dashed", "Delete, leave gap (⇧⌫)", .delete, .shift) {
+            icon("scissors.circle", "Cut at playhead", "b", .command, strip: true) { run(["cmd": "blade_selected", "at": time]) }
+            icon("arrow.right.to.line.compact", "Trim start to playhead", "[", .option, strip: true) { run(["cmd": "trim", "clip": editor.selectedClip ?? "", "edge": "start", "to": time], needsClip: true) }
+            icon("arrow.left.to.line.compact", "Trim end to playhead", "]", .option, strip: true) { run(["cmd": "trim", "clip": editor.selectedClip ?? "", "edge": "end", "to": time], needsClip: true) }
+            icon("delete.backward", "Delete", .delete, strip: true) { deleteSelected(ripple: true) }
+            icon("rectangle.dashed", "Delete, leave gap", .delete, .shift, strip: true) {
                 if editor.selection.count > 1 { run(["cmd": "delete_selected", "ripple": false]); return }
                 if let o = editor.selectedOverlay { run(["cmd": "overlay_delete", "id": o]) }
                 else { run(["cmd": "delete", "clip": editor.selectedClip ?? "", "magnetic": false], needsClip: true) }
             }
             Divider().frame(width: 20).padding(.vertical, 3)
-            icon("arrow.uturn.backward", "Undo (⌘Z)") { run(["cmd": "undo"]) }.disabled(!editor.canUndo)
-            icon("arrow.uturn.forward", "Redo (⇧⌘Z)") { run(["cmd": "redo"]) }.disabled(!editor.canRedo)
+            icon("arrow.uturn.backward", "Undo", strip: true) { run(["cmd": "undo"]) }.disabled(!editor.canUndo)
+            icon("arrow.uturn.forward", "Redo", strip: true) { run(["cmd": "redo"]) }.disabled(!editor.canRedo)
         }
     }
 
@@ -307,6 +307,8 @@ struct TimelinePanel: View {
     @ObservedObject var vp: ViewportState
     @State private var wfTick = 0
     @State private var resizeStart: (String, Double)? = nil
+    @State private var resizeOrigin: CGPoint? = nil        // where the current resize drag started (tells a new drag from an old one)
+    @State private var resizeHover: String? = nil          // track edge under the pointer ("V2 top"): drawn as a line
     @State private var monitor: Any?
     @State private var rmonitor: Any?
     let rulerH = 22.0, gfxH = 18.0, videoH = 40.0, audioH = 54.0, labelW = 64.0
@@ -486,11 +488,21 @@ struct TimelinePanel: View {
     /// thin grab line at a track's top or bottom edge: drag to make the track taller / shorter (measured against the window,
     /// so the line follows the pointer smoothly while the track grows)
     func resizeHandle(_ r: Row, _ name: String, top: Bool) -> some View {
-        Color.clear.frame(height: 5).contentShape(Rectangle())
+        let key = "\(name) \(top ? "top" : "bottom")"
+        return Color.clear.frame(height: 5).contentShape(Rectangle())
+            // the edge being grabbed lights up across the track name, so it is clear which track will change
+            .overlay(alignment: top ? .top : .bottom) {
+                if resizeHover == key { Rectangle().fill(Brand.accent).frame(height: 2) }
+            }
+            .onHover { h in if h { if resizeOrigin == nil { resizeHover = key } } else if resizeHover == key && resizeOrigin == nil { resizeHover = nil } }
             .modifier(PointerStyleMod(kind: "updown"))
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { v in
-                    if resizeStart == nil { resizeStart = (name, height(r)) }
+                    // a new drag (its own start point) always starts afresh on THIS track: a drag SwiftUI cancelled without
+                    // ending it left the old track behind, and the next drag resized that one instead
+                    if resizeStart == nil || resizeStart!.0 != name || resizeOrigin != v.startLocation {
+                        resizeStart = (name, height(r)); resizeOrigin = v.startLocation
+                    }
                     if let st = resizeStart {
                         let before = height(r)
                         editor.setTrackHeight(st.0, st.1 + (top ? -1 : 1) * v.translation.height)
@@ -498,7 +510,7 @@ struct TimelinePanel: View {
                         if top { editor.scrollY += height(r) - before; editor.clampScroll() }
                     }
                 }
-                .onEnded { _ in resizeStart = nil })
+                .onEnded { _ in resizeStart = nil; resizeOrigin = nil; resizeHover = nil })
             .help("Drag to resize \(name)")
     }
 
@@ -536,6 +548,8 @@ struct TimelinePanel: View {
             }
             mainColumn
         }
+        .coordinateSpace(name: "toolstrip")
+        .overlay(alignment: .topLeading) { ToolTipView() }
     }
     var mainColumn: some View {
         VStack(spacing: 0) {
@@ -2311,5 +2325,41 @@ struct ViewerZoomMenu: View {
         } label: { Text(vz.label).font(.system(size: 10, weight: .medium).monospacedDigit()) }
             .menuStyle(.borderlessButton).fixedSize()
             .help("Viewer zoom - pinch or ⌘-scroll over the picture to zoom, scroll to move around")
+    }
+}
+
+
+/// the tool strip's labels: shown the moment the pointer is on a button (macOS tooltips wait a second and often don't
+/// come at all when the pointer moves from button to button), just the tool's name, beside the strip
+final class ToolTip: ObservableObject {
+    static let shared = ToolTip()
+    @Published var text = ""
+    @Published var y: CGFloat = 0
+}
+struct InstantTip: ViewModifier {
+    let text: String
+    var strip = false
+    @ViewBuilder func body(content: Content) -> some View {
+        if !strip { content.help(text) } else {
+        content.background(GeometryReader { g in
+            Color.clear.onHover { h in
+                let t = ToolTip.shared
+                if h { t.y = g.frame(in: .named("toolstrip")).midY; t.text = text } else if t.text == text { t.text = "" }
+            }
+        })
+        .accessibilityLabel(text)
+        }
+    }
+}
+struct ToolTipView: View {
+    @ObservedObject var tip = ToolTip.shared
+    var body: some View {
+        if !tip.text.isEmpty {
+            Text(tip.text).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color(white: 0.22)))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+                .fixedSize().offset(x: 38, y: tip.y - 10).allowsHitTesting(false)
+        }
     }
 }
