@@ -2532,6 +2532,11 @@ enum Glide {
     nonisolated(unsafe) static var fresh: [Double] = []     // where items that just appeared start (the right halves of a cut)
     /// a cut (blade, ⌘B) stays perfectly still: the left half only got shorter where a new piece now starts
     static func prepare(_ p: Project) {
+        // forget items that are gone: a new piece can get the name of a deleted clip, and must not glide from its place
+        var ids = Set(p.clips.map(\.id)); ids.formUnion((p.upperClips ?? []).map(\.id)); ids.formUnion((p.audioClips ?? []).map(\.id))
+        if target.keys.contains(where: { !ids.contains($0) }) {
+            target = target.filter { ids.contains($0.key) }; drawn = drawn.filter { ids.contains($0.key) }; anim = anim.filter { ids.contains($0.key) }
+        }
         var f: [Double] = []
         for c in p.clips + (p.upperClips ?? []) where target[c.id] == nil { f.append(c.offset) }
         for a in p.audioClips ?? [] where target[a.id] == nil { f.append(a.offset) }
