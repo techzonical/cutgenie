@@ -1238,13 +1238,15 @@ public final class Editor: ObservableObject {
         // picture unchanged: the sound itself was edited (e.g. ⌥-click trim on it alone), leave it as it is
         if v.offset == v0.offset && v.duration == v0.duration && vIn == v0In { return cur }
         let startTied = abs(a0.offset - v0.offset) < tol, endTied = abs((a0.offset + a0.duration) - (v0.offset + v0.duration)) < tol
-        // the sound's own media moves with the picture's media (slip / start trim), keeping them in sync
+        // an edge that didn't line up keeps its place against the picture's media, from the sound as it is now
+        // (a cut in this same edit, e.g. the blade, has already shortened it)
         let anchor = (a0.offset - a0.sourceIn) - (v0.offset - v0In)
-        let end = endTied ? v.offset + v.duration : a0.offset + a0.duration + (v.offset - v0.offset) - (vIn - v0In)
+        let toTime = { (src: Double) in anchor + v.offset - vIn + src }
+        let end = endTied ? v.offset + v.duration : toTime(cur.sourceIn + cur.duration)
         if startTied {
             a.offset = v.offset; a.sourceIn = max(0, a0.sourceIn + (vIn - v0In))
         } else {
-            a.sourceIn = a0.sourceIn; a.offset = max(0, anchor + v.offset - vIn + a.sourceIn)
+            a.sourceIn = cur.sourceIn; a.offset = max(0, toTime(cur.sourceIn))
         }
         a.duration = max(0.01, end - a.offset)
         let ds = a.sourceIn - a0.sourceIn
