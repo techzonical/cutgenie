@@ -18,6 +18,72 @@ From 26.1.3 on, Cutgenie versions read **year.feature.fix**: 26 is 2026, the mid
 that adds features, and the last with each bug-fix release. Earlier releases have been renamed to match: 0.1.0 is now
 26.1.0, 0.1.1 is 26.1.1 and 0.1.2 is 26.1.2 (their downloads are unchanged).
 
+## 26.2.0 · 10 December 2026
+
+[Download 26.2.0](https://github.com/techzonical/cutgenie/releases/tag/v26.2.0)
+
+**New Effects, Color and Audio panels**
+
+- **A Quick / Full controls switch** sits at the top of each panel. **Quick** has plain sliders and tiles for what you
+  use most. **Full controls** has every setting, one section at a time, picked from a column of icons; a dot shows
+  which sections you've changed.
+- **Effects:**
+  - **Size**, **Round corners**, **Shadow** and **See-through** sliders.
+  - A **Place it** grid to put a clip in any corner or edge.
+  - One-click layouts: **Full frame**, **Corner box**, **Rounded box**, **Circle cam**, **Left half** and **Right
+    half**.
+- **Color:**
+  - Sliders that show their effect in colour.
+  - **Looks** shown as small pictures of your own clip, each with its name.
+  - Your own looks in their own row.
+  - **All clips of this file** now sits in one thin line at the top.
+- **Audio:**
+  - **Clarity**, **Warmth**, **Bass**, **Even level**, **Less noise** and **Volume** sliders that set the real
+    effects for you, plus **Safe peaks**.
+  - Sound tiles that switch on and off, and combine.
+- **Save a clip's look as a preset** (crop, shadow, mask, position, keyframes) and give it to other clips in one
+  click.
+- **More mask shapes:** diamond, triangle, hexagon, star, heart and a straight wipe, each with rotation.
+- **Shadow angle:** point the drop shadow any way.
+- **16 ready-made sound presets** that stack.
+- **A1 effects** now also work on a separate voice recording placed on A1.
+
+**The timeline works like Final Cut Pro or Premiere Pro, your choice**
+
+- **Magnetic on works like Final Cut Pro.**
+  - V1 never keeps a gap.
+  - Dragging a clip makes the others glide aside, and it drops into its new slot.
+  - Clips on V2 and above, extra sound, titles and markers stay attached to the V1 clip under them and move with it.
+- **Magnetic off works like Premiere Pro.** Clips go exactly where you drop them and cover what's underneath, and
+  deleting leaves a gap.
+- **Linked sound stays in sync.** A separate voice recording linked to a V1 clip gets the same edit as its picture:
+  trim, roll, slip, slide, cut and move. Dragging the sound's edge trims the picture too.
+- **The Trim tool ripple-trims** with the magnet on. Hold ⇧ to roll the cut.
+- **Smooth movement.** After an edit, clips glide into their new place, and trim start to playhead slides the kept
+  part in like Final Cut. Cuts (⌘B and the blade) stay perfectly still, and nothing flashes when you drop a clip.
+- **Track size:** each line between tracks resizes just one track, and that track lights up first. Double-click a
+  track name for small or large, or right-click it for **Size**.
+- **V1 can be moved** like other tracks, by dragging its name.
+- **Tracks can be moved** by dragging their names, and right-click adds or deletes tracks.
+- **Snapping** also catches titles and the end of the timeline, with a small click on Force Touch trackpads.
+
+**Changed and removed**
+
+- **Delete** (⌫ and the button) follows the magnet: with it on the space closes, with it off a gap stays.
+- **Two tool buttons were removed:**
+  - **Cut at playhead:** use **⌘B**.
+  - **Delete, leave gap:** use **⇧⌫**.
+- **Trim start / end to playhead** works on the clip under the playhead when nothing is selected (it showed an error
+  before). After a start trim, the playhead moves to the frame you trimmed to.
+- The tool buttons show their names when you point at them again.
+- The **Exported** badge is one tidy line; click it to show the file in Finder.
+
+**Fixes**
+
+- **Level meter:** it works when the sound is a separate recording on A1.
+- **Moving a clip from V2 down to V1** no longer pushes everything else right.
+- **⌘A** selects everything on every unlocked track.
+
 ## 26.1.3 · 9 December 2026
 
 [Download 26.1.3](https://github.com/techzonical/cutgenie/releases/tag/v26.1.3)

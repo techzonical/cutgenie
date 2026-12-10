@@ -1,5 +1,64 @@
 # Changelog
 
+## 26.2.0 (10 December 2026)
+
+- Fixed: the level meter showed nothing when the sound was a separate recording on A1 (camera sound removed). Every
+  sound track now adds to the meter.
+- Fixed: moving a clip from V2+ down to V1 put it where it was dropped (leaving a gap on an empty V1) and pushed
+  everything on every track right by the clip's length. It now joins the end of the storyline (0 on an empty V1) and
+  nothing else moves; dropped inside the storyline it goes in at the nearest cut. A separate recording linked to it
+  stays with it as its sound (it used to be removed).
+- Fixed: ⌘A (and ⌃A) selected only V1 clips and graphics; it now selects everything on every unlocked track.
+- Fixed: resizing a track could change the previous track you resized. The edge you grab now lights up.
+- The timeline's tool strip shows each tool's name at once beside the button.
+- New: a clip with linked sound can be dragged to any video track (V1 ↔ V2+, V2 ↔ V3...); the sound stays linked and
+  moves with it.
+- New: drag a track's name (V2 and up, A2 and up) to move the whole track. Right-click a track name to add a track
+  above it, move it up or down, or delete it when it's empty (`move_track`, `delete_track`, `add_track above=`).
+- Snapping: things also stick to titles and the end of the timeline, and a Force Touch trackpad gives a small click
+  the moment something snaps.
+- Drop shadow on clips (V2+) has an Angle: point it any way, 0-360°. Older projects keep their down-right shadow.
+- Save your own clip looks: Effects ▸ Presets ▸ Save this look as a preset… keeps the crop, shadow, mask, position, size,
+  rotation, opacity and their keyframes; pick it from the same menu to give other clips that look
+  (`save_clip_preset`, `apply_clip_preset`, `delete_clip_preset`).
+- More mask shapes: diamond, triangle, hexagon, star, heart and wipe (a straight soft edge, for split screens), each with
+  a rotation (`clip_mask kind=… rotation=`).
+- Fixed: A1's effects (EQ, gate, compressor, limiter, output gain) did nothing to a separate recording placed on A1 -
+  only the camera's own sound was processed, in playback and in export. They now work on both.
+- 16 ready-made sound presets, each doing one job (voice clarity, warm voice, bass boost, de-ess, phone effect, music
+  under voice, noise gate, podcast compression, punchy YouTube voice, loudness-safe limiter...). Audio ▸ Presets ▸ Add
+  stacks them on the track's own effects, so several can be combined; Clear all effects starts again
+  (`apply_audio_preset mode=add`, `clear_audio_effects`).
+- New Effects, Color and Audio panels. A Quick / Full controls switch sits at the top of each: Quick has plain sliders
+  and tiles, and Full controls has every setting, one section at a time, picked from a column of icons on the left.
+  - Color: sliders that show their effect in colour (dark to light, blue to orange...), looks as small pictures of
+    your clip, your own looks in their own row, and the clip and "All clips of this file" in one thin line.
+  - Audio: Clarity, Warmth, Bass, Even level, Less noise, Volume and Safe peaks drive the real EQ, compressor, gate and
+    limiter. Sound tiles light up when they're on; tap again to take one off.
+  - Effects: Size, Round corners, Shadow, See-through, a click-to-place grid, and layout tiles.
+- Fixed: trimming a V1 clip (select tool or trim tool: trim, roll, slip, slide) left its linked sound recording (a
+  separate WAV) as it was, so picture and sound came apart. Any edge of the sound that lines up with the picture now
+  keeps lining up, and the sound follows on screen while you drag.
+- Fixed: with the magnetic timeline on, trimming the start of a V1 clip only moved what came after the clip's end;
+  clips on V2+ and sound above it stayed put. Everything after the trim point now moves with it, like Premiere.
+- Trim tool on a cut with the magnetic timeline on: a ripple trim (the clips after it close up or make room, like
+  Premiere's ripple edit). Hold ⇧, or switch magnetic off, to roll the cut instead.
+- Track headers: each line between tracks resizes one track only (video tracks from their top line, audio from their
+  bottom line, like Premiere), and the track that will change lights up. Double-click a header for small / large;
+  right-click ▸ Size for small, medium, large, all tracks of that kind, or reset.
+- Magnetic timeline: V1 never keeps a gap. Any edit that would leave one (delete, move, trim, drop) closes it, and
+  everything after moves up with it. Switch magnetic off (⌥P) to leave gaps.
+- Tool strip: removed Cut at playhead and Delete, leave gap (still ⌘B and ⇧⌫). Delete follows the magnet. Trim start /
+  end to playhead use the clip under the playhead when nothing is selected (they showed an error).
+- Timeline glide: after an edit (delete, ripple trim, roll, gap closing, undo) clips slide and resize smoothly into
+  their new place, and with magnetic on the clips making room while you drag glide into their slots, like Final Cut.
+- Magnetic on works like Final Cut: what sits on a V1 clip (V2+ clips, extra sound, graphics, titles, markers) moves
+  with it when it moves. Magnetic off works like Premiere: a V1 clip goes exactly where you drop it and overwrites what's
+  there.
+- Magnetic timeline: dragging a V1 clip shows the other clips making room live, so it reorders instead of moving freely.
+- Track resizing is smooth: only the timeline redraws while you drag.
+- V1 can be moved like the other video tracks: drag its name, or right-click ▸ Move track up.
+
 ## 26.1.3 (9 December 2026)
 
 - Versions now read year.feature.fix. Earlier releases renamed: 0.1.0 → 26.1.0, 0.1.1 → 26.1.1, 0.1.2 → 26.1.2.

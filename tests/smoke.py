@@ -12,6 +12,19 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   restore   saving a project whose file was trashed puts it back and says so
   cutclick  the sound has no click at a cut between two clips
   hairline  a gap shorter than half a frame between two clips plays as no gap (no blank frame)
+  meter     the level meter moves when the only sound is a separate recording on A1 (camera clip has none)
+  tolane    a clip moved from V3 to an empty V1 starts at 0, keeps its linked recording, and other tracks stay put
+  selectall select all takes clips on every track (V1, V2+, sound clips), not only V1
+  tolane2   a clip moved from V3 to the end of V1 leaves V2 and the music where they were
+  linkmove  a V1 clip with a linked recording moves to V3 and back: the recording stays linked and in sync
+  tracks    move V3 to V2 (clips, hide setting and height go along), insert a track above V2, delete an empty track
+  shadow    a picture-in-picture shadow can point any way: at 315° it falls up-left, not down-right
+  presets   a clip's look (size, shadow) saved as a preset comes back when applied, and the preset can be deleted
+  shapes    star and wipe masks: the star's tip shows and the gap between its points is hidden; a wipe keeps one side
+  v1move    dragging V1's name to V3: its clips go up, V2's come down to V1
+  modes     magnetic carries V2 clips with V1, off overwrites like Premiere
+  linktrim  trim, roll, slip and the blade on V1 keep its linked sound recording lined up
+  soundfx   A1 effects work on a separate recording on A1; two presets stack (bass +6 dB and a -1 dB limiter)
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -185,6 +198,147 @@ try:
     nogap = len(cs) == 2 and abs(cs[1]["offset"] - (cs[0]["offset"] + cs[0]["duration"])) < 1e-6
     check("gaps", rg.get("closed") == 1 and joined and onframe and nogap,
           f"closed {rg.get('closed')}, joined {joined}, after speed change: on frames {onframe}, no gap {nogap}")
+    mp = os.path.join(WORK, "meter.cutgenie.json")
+    json.dump({"version": 1, "name": "meter", "titles": [], "assets": [{"id": "h", "path": hlg}, {"id": "b", "path": b}],
+               "clips": [clip(1, "h", 0, 6, 0)],
+               "audioClips": [{"id": "x1", "asset": "b", "name": "voice", "lane": 1, "offset": 0, "sourceIn": 0, "duration": 6, "gainDb": 0}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(mp, "w"))
+    ctl("open", f"path={mp}"); ctl("play"); time.sleep(2); md = ctl("audio_debug"); ctl("pause")
+    check("meter", md.get("hold_db", -90) > -40, f"meter peak {md.get('hold_db', -90):.0f} dB while only A1's own recording plays")
+    tp = os.path.join(WORK, "tolane.cutgenie.json")
+    u3 = dict(clip(3, "a", 0, 4, 1.2), lane=2, audioDetached=True); u4 = dict(clip(4, "h", 0, 4, 1.2), lane=1)
+    json.dump({"version": 1, "name": "tolane", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}, {"id": "h", "path": hlg}],
+               "clips": [], "upperClips": [u3, u4],
+               "audioClips": [{"id": "au1", "asset": "b", "name": "voice", "lane": 1, "offset": 1.2, "sourceIn": 0.5, "duration": 4, "gainDb": -2, "link": "c3"}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(tp, "w"))
+    ctl("open", f"path={tp}"); ctl("to_lane", "clip=c3", "lane=0", "at=1.2"); pj = ctl("get_project").get("project", {})
+    v1 = pj.get("clips", []); up = pj.get("upperClips", [])
+    ok = (len(v1) == 1 and v1[0]["offset"] == 0 and (v1[0].get("audioSource") or {}).get("asset") == "b"
+          and abs(v1[0]["audioSource"]["sourceIn"] - 0.5) < 1e-6 and len(up) == 1 and abs(up[0]["offset"] - 1.2) < 1e-6)
+    check("tolane", ok, f"V1 starts at {v1[0]['offset'] if v1 else '-'}, sound {(v1[0].get('audioSource') or {}).get('asset') if v1 else '-'}, V2 at {up[0]['offset'] if up else '-'}")
+    # V3 -> V1 when V1 already has a clip: it joins the end of the storyline; the V2 clip and the sound don't move
+    json.dump({"version": 1, "name": "tolane2", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}, {"id": "h", "path": hlg}],
+               "clips": [clip(1, "b", 0, 3, 0)], "upperClips": [dict(clip(3, "a", 0, 2, 8), lane=2), dict(clip(4, "h", 0, 2, 5), lane=1)],
+               "audioClips": [{"id": "m1", "asset": "b", "name": "music", "lane": 2, "offset": 4, "sourceIn": 0, "duration": 2, "gainDb": 0}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(tp, "w"))
+    ctl("open", f"path={tp}"); ctl("to_lane", "clip=c3", "lane=0", "at=8"); pj = ctl("get_project").get("project", {})
+    v1 = sorted(pj.get("clips", []), key=lambda c: c["offset"]); up = pj.get("upperClips", []); ac = pj.get("audioClips", [])
+    ok = [c["offset"] for c in v1] == [0, 3] and up and abs(up[0]["offset"] - 5) < 1e-6 and ac and abs(ac[0]["offset"] - 4) < 1e-6
+    check("tolane2", bool(ok), f"V1 at {[c['offset'] for c in v1]}, V2 at {up[0]['offset'] if up else '-'}, music at {ac[0]['offset'] if ac else '-'}")
+    lp = os.path.join(WORK, "linkmove.cutgenie.json")
+    json.dump({"version": 1, "name": "linkmove", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}],
+               "clips": [dict(clip(1, "a", 0, 4, 0), audioDetached=True)],
+               "audioClips": [{"id": "w1", "asset": "b", "name": "voice", "lane": 1, "offset": 0, "sourceIn": 0.5, "duration": 4, "gainDb": 0, "link": "c1"}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(lp, "w"))
+    ctl("open", f"path={lp}"); r1 = ctl("to_lane", "clip=c1", "lane=2", "at=2"); pj = ctl("get_project").get("project", {})
+    up = pj.get("upperClips", []); ac = pj.get("audioClips", [])
+    up_ok = r1.get("ok") is True and up and up[0]["offset"] == 2 and ac and ac[0].get("link") == "c1" and ac[0]["offset"] == 2
+    ctl("to_lane", "clip=c1", "lane=0", "at=2"); pj = ctl("get_project").get("project", {}); v1 = pj.get("clips", [])
+    back_ok = v1 and v1[0]["offset"] == 0 and (v1[0].get("audioSource") or {}).get("asset") == "b" and abs(v1[0]["audioSource"]["sourceIn"] - 0.5) < 1e-6
+    check("linkmove", bool(up_ok and back_ok), f"to V3: clip and sound at {up[0]['offset'] if up else '-'} / {ac[0]['offset'] if ac else '-'}, linked {bool(ac and ac[0].get('link'))}; back on V1 with its sound {bool(back_ok)}")
+    lt = os.path.join(WORK, "linktrim.cutgenie.json")
+    json.dump({"version": 1, "name": "linktrim", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}],
+               "clips": [dict(clip(1, "a", 0, 4, 0), audioDetached=True), dict(clip(2, "a", 1, 4, 4), audioDetached=True)],
+               "upperClips": [dict(clip(5, "a", 0, 1, 5), lane=1)],
+               "audioClips": [{"id": "w1", "asset": "b", "name": "v1", "lane": 1, "offset": 0, "sourceIn": 0.5, "duration": 4, "gainDb": 0, "link": "c1"},
+                              {"id": "w2", "asset": "b", "name": "v2", "lane": 1, "offset": 4, "sourceIn": 1.5, "duration": 4, "gainDb": 0, "link": "c2"}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(lt, "w"))
+    ctl("open", f"path={lt}"); ctl("drag_edit", "clip=c1", "mode=trim_end", "delta=-1", "magnetic=true")
+    ctl("drag_edit", "clip=c1", "mode=trim_start", "delta=0.5", "magnetic=true")
+    pj = ctl("get_project").get("project", {}); cs = {c["id"]: c for c in pj["clips"]}; ws = {w["id"]: w for w in pj["audioClips"]}
+    def same(c, w): return abs(c["offset"] - w["offset"]) < 1e-3 and abs(c["duration"] - w["duration"]) < 1e-3
+    ok = same(cs["c1"], ws["w1"]) and same(cs["c2"], ws["w2"]) and abs(ws["w1"]["sourceIn"] - 1.0) < 1e-3
+    up_at = pj["upperClips"][0]["offset"]; ok = ok and abs(up_at - 3.5) < 1e-3     # V2 clip above rippled with both trims
+    w2in = ws["w2"]["sourceIn"]
+    ctl("roll", f"at={cs['c1']['offset'] + cs['c1']['duration']}", "delta=0.5")
+    ctl("slip", "clip=c2", "delta=0.2")
+    pj = ctl("get_project").get("project", {}); cs = {c["id"]: c for c in pj["clips"]}; ws = {w["id"]: w for w in pj["audioClips"]}
+    ok = ok and same(cs["c1"], ws["w1"]) and same(cs["c2"], ws["w2"]) and abs(ws["w2"]["sourceIn"] - (w2in + 0.7)) < 1e-3
+    # blade a clip whose sound starts before it (edges not lined up): both halves of the sound stay cut
+    json.dump({"version": 1, "name": "linkcut", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}],
+               "clips": [dict(clip(1, "a", 1, 4, 1), audioDetached=True)],
+               "audioClips": [{"id": "w1", "asset": "b", "name": "v1", "lane": 1, "offset": 0.5, "sourceIn": 0, "duration": 5, "gainDb": 0, "link": "c1"}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(lt, "w"))
+    ctl("open", f"path={lt}"); ctl("blade_selected", "at=3", "ids=c1")
+    # magnetic: a gap made on V1 closes (the clip that started at 1 moved to 0, its sound with it)
+    pj = ctl("get_project").get("project", {}); gap_ok = min(c["offset"] for c in pj["clips"]) < 1e-3
+    au = sorted(ctl("get_project").get("project", {}).get("audioClips", []), key=lambda w: w["offset"])
+    cut_ok = gap_ok and len(au) == 2 and abs(au[0]["offset"] + au[0]["duration"] - 2) < 1e-3 and abs(au[1]["offset"] - 2) < 1e-3
+    ok = ok and cut_ok
+    check("linktrim", ok, f"V1 c1 {cs['c1']['offset']:.2f}+{cs['c1']['duration']:.2f} sound {ws['w1']['offset']:.2f}+{ws['w1']['duration']:.2f} (in {ws['w1']['sourceIn']:.2f}); c2 {cs['c2']['offset']:.2f} sound {ws['w2']['offset']:.2f}")
+    # magnetic on (Final Cut): a V1 clip moved carries the V2 clip on it; off (Premiere): dropping over a clip overwrites it
+    mp = os.path.join(WORK, "modes.cutgenie.json")
+    json.dump({"version": 1, "name": "modes", "titles": [], "assets": [{"id": "a", "path": a}],
+               "clips": [clip(1, "a", 0, 4, 0), clip(2, "a", 1, 4, 4)], "upperClips": [dict(clip(5, "a", 0, 1, 5), lane=1)],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(mp, "w"))
+    ctl("open", f"path={mp}"); ctl("drag_edit", "clip=c2", "mode=move", "delta=-4", "magnetic=true")
+    pj = ctl("get_project").get("project", {}); v2 = pj["upperClips"][0]["offset"]
+    ctl("undo"); ctl("drag_edit", "clip=c2", "mode=move", "delta=-2", "magnetic=false")
+    pj = ctl("get_project").get("project", {}); v1 = sorted((c["offset"], c["duration"]) for c in pj["clips"])
+    check("modes", abs(v2 - 1) < 1e-3 and v1 == [(0, 2), (2, 4)], f"V2 clip went with its V1 clip to {v2:.2f}; overwrite left {v1}")
+    kp = os.path.join(WORK, "tracks.cutgenie.json")
+    json.dump({"version": 1, "name": "tracks", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "h", "path": hlg}],
+               "clips": [clip(1, "a", 0, 3, 0)], "upperClips": [dict(clip(2, "h", 0, 2, 0), lane=1), dict(clip(3, "a", 0, 2, 0), lane=2)],
+               "hiddenTracks": ["V3"], "trackHeights": {"V3": 90},
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(kp, "w"))
+    ctl("open", f"path={kp}"); m = ctl("move_track", "track=V3", "to=V2"); pj = ctl("get_project").get("project", {})
+    lanes = {u["id"]: u.get("lane") for u in pj.get("upperClips", [])}
+    mv = m.get("ok") is True and lanes == {"c2": 2, "c3": 1} and pj.get("hiddenTracks") == ["V2"] and pj.get("trackHeights", {}).get("V2") == 90
+    ad = ctl("add_track", "kind=graphics", "above=V2"); pj = ctl("get_project").get("project", {})
+    lanes2 = {u["id"]: u.get("lane") for u in pj.get("upperClips", [])}
+    ins = ad.get("track") == "V3" and lanes2 == {"c2": 3, "c3": 1}
+    de = ctl("delete_track", "track=V3"); pj = ctl("get_project").get("project", {})
+    lanes3 = {u["id"]: u.get("lane") for u in pj.get("upperClips", [])}
+    full = ctl("delete_track", "track=V2")
+    dl = de.get("ok") is True and lanes3 == {"c2": 2, "c3": 1} and full.get("ok") is False
+    check("tracks", mv and ins and dl, f"move {mv} {lanes}, insert {ins} {lanes2}, delete {dl} {lanes3}")
+    ctl("open", f"path={kp}"); v = ctl("move_track", "track=V1", "to=V3"); pj = ctl("get_project").get("project", {})
+    main = [c["id"] for c in pj.get("clips", [])]; up = {u["id"]: u.get("lane") for u in pj.get("upperClips", [])}
+    check("v1move", v.get("ok") is True and main == ["c2"] and up == {"c3": 1, "c1": 2}, f"V1 to V3: V1 now {main}, above {up}")
+    sp = os.path.join(WORK, "shadow.cutgenie.json")
+    json.dump({"version": 1, "name": "shadow", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "w", "path": hlg}],
+               "clips": [clip(1, "w", 0, 3, 0)], "upperClips": [dict(clip(2, "a", 0, 3, 0), lane=1)],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(sp, "w"))
+    ctl("open", f"path={sp}"); ctl("pip", "clip=c2", "scale=0.5", "shadow=1,0,40,315")
+    fs = frame(1.0, "shadow.png")
+    ul, dr = px(fs, 455, 250), px(fs, 1465, 830)       # just outside the half-size picture: up-left corner, down-right corner
+    check("shadow", ul < 40 and dr > 150, f"up-left {ul:.0f} (shadow), down-right {dr:.0f} (clear)")
+    sv = ctl("save_clip_preset", "clip=c2", "name=smoke look")
+    ctl("pip", "clip=c2", "scale=1", "shadow=0,0,0,135"); cleared = px(frame(1.0, "cleared.png"), 455, 250)
+    ap = ctl("apply_clip_preset", "name=smoke look", "ids=c2"); back = px(frame(1.0, "preset.png"), 455, 250)
+    dl = ctl("delete_clip_preset", "name=smoke look")
+    check("presets", sv.get("ok") is True and ap.get("ok") is True and cleared > 60 and back < 40 and "smoke look" not in dl.get("presets", ["x"]),
+          f"cleared corner {cleared:.0f}, after preset {back:.0f}, deleted {'smoke look' not in dl.get('presets', ['x'])}")
+    # star (700 px) over white: top tip shows the bars, the notch between two upper points is clear (white V1)
+    ctl("pip", "clip=c2", "scale=1", "shadow=0,0,0,135")
+    st = ctl("clip_mask", "clip=c2", "kind=star", "w=700", "h=700")
+    fstar = frame(1.0, "star.png")
+    tip, notch = px(fstar, 960, 540 - 300), px(fstar, 960 + 150, 540 - 250)
+    wp = ctl("clip_mask", "clip=c2", "kind=wipe", "w=0", "h=0", "rotation=90", "feather=0")
+    fw = frame(1.0, "wipe.png")
+    left, right = px(fw, 300, 540), px(fw, 1600, 540)
+    check("shapes", st.get("ok") is True and wp.get("ok") is True and tip < 240 and notch > 250 and (left > 250) != (right > 250),
+          f"star tip {tip:.0f}, notch {notch:.0f}; wipe left {left:.0f}, right {right:.0f}")
+    noise = os.path.join(WORK, "noise.wav")
+    ff("-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.25:d=6", "-ar", "48000", noise)
+    np_ = os.path.join(WORK, "noise.cutgenie.json")
+    json.dump({"version": 1, "name": "noise", "titles": [], "assets": [{"id": "h", "path": hlg}, {"id": "n", "path": noise}],
+               "clips": [clip(1, "h", 0, 6, 0)],
+               "audioClips": [{"id": "x1", "asset": "n", "name": "noise", "lane": 1, "offset": 0, "sourceIn": 0, "duration": 6, "gainDb": 0}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(np_, "w"))
+    def stats(path, lp):
+        af = ("lowpass=f=120,lowpass=f=120," if lp else "") + "astats"
+        r = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-vn", "-af", af, "-f", "null", "-"], capture_output=True, text=True).stderr
+        rms = [float(l.split()[-1]) for l in r.splitlines() if "RMS level dB" in l]; pk = [float(l.split()[-1]) for l in r.splitlines() if "Peak level dB" in l]
+        return (rms[-1] if rms else -99), (pk[-1] if pk else 99)
+    ctl("open", f"path={np_}"); ctl("audio_track", "track=A1")
+    o1 = os.path.join(WORK, "dry.mp4"); ctl("export", f"out={o1}", "from=1", "to=5", "codec=h264", "mbps=4", "overwrite=true")
+    ctl("apply_audio_preset", "name=Bass boost", "mode=add"); ctl("apply_audio_preset", "name=Loudness safe (limiter -1 dB)", "mode=add")
+    o2 = os.path.join(WORK, "wet.mp4"); ctl("export", f"out={o2}", "from=1", "to=5", "codec=h264", "mbps=4", "overwrite=true")
+    b1, _ = stats(o1, True); b2, _ = stats(o2, True); _, pk2 = stats(o2, False)
+    check("soundfx", 4.5 < b2 - b1 < 7.5 and pk2 <= -0.5, f"bass {b1:.1f} -> {b2:.1f} dB ({b2 - b1:+.1f}), peak after {pk2:.1f} dB")
+    ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
+    check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)

@@ -132,12 +132,13 @@ public enum Renderer {
         tr = tr.concatenating(CGAffineTransform(translationX: extent.midX + pos[0] * pu, y: extent.midY + pos[1] * pu))
         u = u.transformed(by: tr).cropped(to: extent)
         if let sh = x.shadow, sh.count >= 3, sh[0] > 0.001 {
-            // shadow = the picture's outline in black, softened and moved down-right
+            // shadow = the picture's outline in black, softened and moved `distance` towards `angle` (0° up, clockwise; 135° down-right)
             let s = u.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
                                                                    "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: sh[0])])
                 .clampedToExtent().cropped(to: u.extent.insetBy(dx: -1, dy: -1))
                 .applyingGaussianBlur(sigma: max(0, sh[1]) / 2)
-                .transformed(by: CGAffineTransform(translationX: sh[2], y: -sh[2]))
+                .transformed(by: { let a = (sh.count >= 4 ? sh[3] : 135) * .pi / 180, d = sh[2] * 1.41421356
+                    return CGAffineTransform(translationX: d * sin(a), y: d * cos(a)) }())
             u = u.composited(over: s)
         }
         if let o = x.opacity, o < 0.999 { u = u.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: o)]) }
@@ -153,7 +154,10 @@ public enum Renderer {
         let feather = max(0, m[5] * k)
         let white = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
         var mask: CIImage
-        if kind == "circle" {
+        if Renderer.pathMasks.contains(kind) {
+            mask = shapeMask(kind, cx: cx, cy: cy, w: w, h: h, rot: m.count > 6 ? m[6] : 0, extent: extent)
+            if feather > 0.3 { mask = mask.clampedToExtent().applyingGaussianBlur(sigma: feather / 2).cropped(to: extent) }
+        } else if kind == "circle" {
             // a circle of radius w/2 with a soft rim, stretched to the ellipse's height
             let r = max(0.5, w / 2), f = max(0.5, feather)
             mask = CIFilter(name: "CIRadialGradient", parameters: ["inputCenter": CIVector(x: 0, y: 0), "inputRadius0": max(0, r - f / 2), "inputRadius1": r + f / 2,
@@ -168,6 +172,48 @@ public enum Renderer {
         }
         mask = mask.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: extent)).cropped(to: extent)
         return u.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: mask]).cropped(to: u.extent)
+    }
+    /// mask shapes drawn as outlines (the rest are Core Image generators)
+    public static let pathMasks: Set<String> = ["diamond", "triangle", "hexagon", "star", "heart", "wipe"]
+    nonisolated(unsafe) static var shapeCache: [String: CIImage] = [:]
+    static let shapeLock = NSLock()
+    /// a white shape on clear, the size of the frame: drawn once per size / place / angle and reused while it doesn't change
+    static func shapeMask(_ kind: String, cx: Double, cy: Double, w: Double, h: Double, rot: Double, extent: CGRect) -> CIImage {
+        let key = String(format: "%@|%.1f|%.1f|%.1f|%.1f|%.2f|%.0fx%.0f", kind, cx, cy, w, h, rot, extent.width, extent.height)
+        shapeLock.lock(); if let c = shapeCache[key] { shapeLock.unlock(); return c }; shapeLock.unlock()
+        let W = Int(extent.width), H = Int(extent.height)
+        guard W > 0, H > 0, let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                                bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return CIImage(color: .white).cropped(to: extent) }
+        ctx.setFillColor(gray: 0, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.translateBy(x: cx - extent.minX, y: cy - extent.minY)
+        ctx.rotate(by: -rot * .pi / 180)                      // clockwise, like the clip's own rotation
+        let path = CGMutablePath()
+        func poly(_ pts: [(Double, Double)]) { path.addLines(between: pts.map { CGPoint(x: $0.0 * w / 2, y: $0.1 * h / 2) }); path.closeSubpath() }
+        switch kind {
+        case "diamond": poly([(0, 1), (1, 0), (0, -1), (-1, 0)])
+        case "triangle": poly([(0, 1), (1, -1), (-1, -1)])
+        case "hexagon": poly((0..<6).map { let a = Double($0) * .pi / 3; return (cos(a), sin(a)) })
+        case "star": poly((0..<10).map { let a = .pi / 2 + Double($0) * .pi / 5, r = $0 % 2 == 0 ? 1.0 : 0.42; return (r * cos(a), r * sin(a)) })
+        case "heart":
+            // two round lobes on top, a point at the bottom
+            path.move(to: CGPoint(x: 0, y: -h / 2))
+            path.addCurve(to: CGPoint(x: -w / 2, y: h * 0.18), control1: CGPoint(x: -w * 0.18, y: -h * 0.28), control2: CGPoint(x: -w / 2, y: -h * 0.08))
+            path.addArc(center: CGPoint(x: -w / 4, y: h * 0.22), radius: w / 4, startAngle: .pi * 1.05, endAngle: 0, clockwise: true)
+            path.addArc(center: CGPoint(x: w / 4, y: h * 0.22), radius: w / 4, startAngle: .pi, endAngle: -.pi * 0.05, clockwise: true)
+            path.addCurve(to: CGPoint(x: 0, y: -h / 2), control1: CGPoint(x: w / 2, y: -h * 0.08), control2: CGPoint(x: w * 0.18, y: -h * 0.28))
+            path.closeSubpath()
+        default:   // wipe: keeps everything on one side of a line through the centre (rotation turns the line)
+            let big = Double(max(W, H)) * 3
+            path.addRect(CGRect(x: -big, y: 0, width: 2 * big, height: big))
+        }
+        ctx.addPath(path); ctx.fillPath()
+        guard let cg = ctx.makeImage() else { return CIImage(color: .white).cropped(to: extent) }
+        let gray = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+        // gray picture -> white with that much alpha
+        let out = gray.applyingFilter("CIMaskToAlpha")
+        shapeLock.lock(); if shapeCache.count > 24 { shapeCache.removeAll() }; shapeCache[key] = out; shapeLock.unlock()
+        return out
     }
     struct TitleSnap { var at: Double; var duration: Double; var image: CIImage }
 
@@ -365,7 +411,7 @@ public enum Renderer {
             guard let tr = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
             let pr = AVMutableAudioMixInputParameters(track: tr)
             // the track's own effects (EQ, compressor...), after each clip's volume
-            let ls = AudioStore(p.trackAudio?["A\(lane)"] ?? AudioChain()); ls.meters = false
+            let ls = AudioStore((lane == 1 ? p.audioChain : p.trackAudio?["A\(lane)"]) ?? AudioChain()); ls.meters = false   // a recording on A1 gets A1's effects
             pr.audioTapProcessor = AudioTap.make(ls); laneAudio[lane] = ls
             var laneEnd = 0.0
             for a0 in (p.audioClips ?? []).filter({ $0.lane == lane }).sorted(by: { $0.offset < $1.offset }) where a0.offset < endT {
@@ -983,4 +1029,14 @@ final class UpperXfStore: @unchecked Sendable {
     init(_ d: [String: ClipXf]) { self.d = d }
     func get(_ id: String) -> ClipXf? { lock.lock(); defer { lock.unlock() }; return d[id] }
     func set(_ id: String, _ x: ClipXf?) { lock.lock(); d[id] = x; lock.unlock() }
+}
+
+public extension Renderer {
+    /// a small picture of `c` applied to a thumbnail (the look tiles in the Color panel); LUTs are left out
+    static func lookPreview(_ cg: CGImage, _ c: ColorParams, wheelScale: Double = 0.32) -> CGImage? {
+        let ctx = previewContext
+        let out = applyColor(CIImage(cgImage: cg), c, auto: "rec709", out: "rec709", toneMap: "soft", wheelScale: wheelScale, wheelShape: (0.25, 0.8), luts: [])
+        return ctx.createCGImage(out, from: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+    }
+    nonisolated(unsafe) private static let previewContext = CIContext(options: [.cacheIntermediates: false])
 }

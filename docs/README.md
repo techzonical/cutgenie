@@ -48,7 +48,7 @@ You don't need to know anything about video editing to start. Every page does on
 
 ### 5. Editing basics
 1. [Add clips to the timeline](05-editing-basics/01-append-insert.mdx)
-2. [The magnetic main track](05-editing-basics/02-magnetic-timeline.mdx)
+2. [Magnetic or free: two ways to edit](05-editing-basics/02-magnetic-timeline.mdx)
 3. [Play and move around](05-editing-basics/03-playback-navigation.mdx)
 4. [Cut a clip in two](05-editing-basics/04-blade.mdx)
 5. [Trim the start or end of a clip](05-editing-basics/05-trim.mdx)
@@ -90,7 +90,7 @@ You don't need to know anything about video editing to start. Every page does on
 3. [Add music](09-sound/03-music.mdx)
 4. [Clean up a voice](09-sound/04-clean-voice.mdx)
 5. [Set the loudness](09-sound/05-loudness.mdx)
-6. [Save audio settings](09-sound/06-presets.mdx)
+6. [Sound presets](09-sound/06-presets.mdx)
 
 ### 10. Exporting
 1. [Export your video](10-exporting/01-export.mdx)

@@ -155,7 +155,16 @@ struct AudioInspector: View {
         let ps = Editor.savedAudioPresets()
         let tracks = ["A1"] + (0..<max(0, editor.project.audioLanes ?? 0)).map { "A\($0 + 2)" }
         return Menu {
-            if ps.isEmpty { Text("No saved presets yet") }
+            // ready-made presets, each one job: pick several to stack them on this track
+            Section("Add to \(editor.audioTrack): shape the sound") {
+                ForEach(AudioPresets.shaping.map { $0.0 }, id: \.self) { p in Button(p) { run(["cmd": "apply_audio_preset", "name": p, "mode": "add"]) } }
+            }
+            Section("Add to \(editor.audioTrack): control the level") {
+                ForEach(AudioPresets.levels.map { $0.0 }, id: \.self) { p in Button(p) { run(["cmd": "apply_audio_preset", "name": p, "mode": "add"]) } }
+            }
+            Button("Clear all effects on \(editor.audioTrack)") { run(["cmd": "clear_audio_effects"]) }
+            Divider()
+            if ps.isEmpty { Text("No saved presets of your own yet") }
             else {
                 Section("Apply to \(editor.audioTrack)") {
                     ForEach(ps, id: \.self) { p in Button(p) { run(["cmd": "apply_audio_preset", "name": p]) } }
@@ -182,6 +191,56 @@ struct AudioInspector: View {
     func resetPart(_ f: @escaping (inout AudioChain) -> Void) { live(f); commit() }
     var tracks: [String] { ["A1"] + (0..<max(0, editor.project.audioLanes ?? 0)).map { "A\($0 + 2)" } }
 
+    static let soundIcons: [String: String] = [
+        "Voice clarity": "mic", "Warm voice": "flame", "Deep radio voice": "radio", "Bass boost": "speaker.wave.3",
+        "Bright and airy": "sparkles", "Remove rumble": "wind", "Less boxy": "shippingbox", "Soften S sounds (de-ess)": "textformat.size.smaller",
+        "Phone / radio effect": "phone", "Muffled (behind a wall)": "door.left.hand.closed", "Music under voice": "music.note",
+        "Noise gate (room hiss)": "speaker.slash", "Gentle levelling": "slider.horizontal.below.rectangle", "Podcast compression": "dot.radiowaves.left.and.right",
+        "Punchy YouTube voice": "play.rectangle", "Loudness safe (limiter -1 dB)": "shield",
+    ]
+    static let mainSounds = ["Voice clarity", "Warm voice", "Podcast compression", "Punchy YouTube voice", "Remove rumble", "Noise gate (room hiss)"]
+    func soundOn(_ name: String) -> Bool { AudioPresets.named(name).map { AudioPresets.isOn(ch, $0) } ?? false }
+    func toggleSound(_ name: String) { run(["cmd": "apply_audio_preset", "name": name, "mode": soundOn(name) ? "remove" : "add"]) }
+    /// the quick part: plain sliders (each drives real settings shown under Full controls) and sound tiles
+    var quickPart: some View {
+        func b(_ kp: WritableKeyPath<AudioChain, Double>) -> Binding<Double> { Binding(get: { ch[keyPath: kp] }, set: { v in live { $0[keyPath: kp] = (v * 10).rounded() / 10 } }) }
+        let db = { (v: Double) in String(format: "%+.1f dB", v) }, pct = { (v: Double) in v < 0.5 ? "off" : String(format: "%.0f", v) }
+        let two = [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)]
+        let others = (AudioPresets.shaping + AudioPresets.levels).map(\.0).filter { !AudioInspector.mainSounds.contains($0) }
+        return VStack(alignment: .leading, spacing: 10) {
+            QuickBox {
+                QuickSlider(title: "Clarity", value: b(\.clarity), range: -6...10, text: db, help: "Words easier to understand (EQ around 3 kHz)", neutral: 0, commit: commit)
+                QuickSlider(title: "Warmth", value: b(\.warmth), range: -8...8, text: db, help: "Body of the voice (EQ around 250 Hz). Turn down if it sounds boxy", neutral: 0, commit: commit)
+                QuickSlider(title: "Bass", value: b(\.bass), range: -12...12, text: db, help: "Low end (EQ shelf around 100 Hz)", neutral: 0, commit: commit)
+                QuickSlider(title: "Even level", value: b(\.evenLevel), range: 0...100, text: pct, help: "Evens out loud and quiet words (compressor)", neutral: 0, commit: commit)
+                QuickSlider(title: "Less noise", value: b(\.lessNoise), range: 0...100, text: pct, help: "Turns down room noise between words (noise gate)", neutral: 0, commit: commit)
+                QuickSlider(title: "Volume", value: b(\.outputGainDb), range: -24...24, text: db, neutral: 0, commit: commit)
+                HStack(spacing: 8) {
+                    Text("Safe peaks").font(.system(size: 12)).frame(width: 84, alignment: .leading)
+                    Toggle("", isOn: Binding(get: { ch.limiter.enabled }, set: { v in live { $0.limiter.enabled = v; if v && $0.limiter.ceilingDb == 0 { $0.limiter.ceilingDb = -1 } }; commit() }))
+                        .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                    Text(ch.limiter.enabled ? String(format: "peaks stay under %.1f dB", ch.limiter.ceilingDb) : "limiter off").font(.caption2).foregroundStyle(.secondary)
+                    Spacer()
+                }.help("A limiter: loud moments never go past the ceiling (no crackle)")
+            }
+            HStack {
+                QuickHeading("Sounds")
+                Spacer()
+                Button("Clear all") { run(["cmd": "clear_audio_effects"]) }.buttonStyle(.borderless).font(.caption).help("Every effect on \(editor.audioTrack) off")
+            }
+            Text("Tap to add, tap again to take off. They combine.").font(.caption2).foregroundStyle(.secondary).padding(.top, -6)
+            LazyVGrid(columns: two, spacing: 5) {
+                ForEach(AudioInspector.mainSounds, id: \.self) { p in
+                    Tile(title: p, icon: AudioInspector.soundIcons[p] ?? "waveform", on: soundOn(p)) { toggleSound(p) }
+                }
+            }
+            Menu {
+                ForEach(others, id: \.self) { p in Button { toggleSound(p) } label: { Text((soundOn(p) ? "✓ " : "") + p) } }
+            } label: { Label("All sounds (\(others.count) more)", systemImage: "square.grid.2x2") }
+            .menuStyle(.borderlessButton).fixedSize().font(.caption).padding(.top, 2)
+        }
+    }
+
     var body: some View {
         let n = AudioChain()
         ScrollView {
@@ -191,78 +250,79 @@ struct AudioInspector: View {
                     Spacer()
                     presetsMenu
                 }
-                // which track these effects are on
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "waveform").foregroundStyle(.secondary)
-                        Picker("", selection: $editor.audioTrack) {
-                            ForEach(tracks, id: \.self) { t in Text(t == "A1" ? "A1 · main sound" : "\(t) · whole track").tag(t) }
-                        }.labelsHidden().pickerStyle(.menu).fixedSize()
-                        Spacer()
+                // which track these effects are on, in one thin line
+                HStack(spacing: 6) {
+                    Image(systemName: "waveform").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Picker("", selection: $editor.audioTrack) {
+                        ForEach(tracks, id: \.self) { t in Text(t == "A1" ? "A1 · main sound" : "\(t) · whole track").tag(t) }
+                    }.labelsHidden().pickerStyle(.menu).fixedSize().controlSize(.small)
+                    Spacer()
+                }
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.05)))
+                .help((editor.audioTrack == "A1" ? "The camera / V1 sound and anything on A1" : "Every clip on \(editor.audioTrack), including clips you add later")
+                      + ". Effects run in this order: gate → EQ → compressor → output gain → limiter")
+
+                PanelModes(key: "audio", cards: [("EQ", ch.eq != n.eq), ("Compressor", ch.compressor != n.compressor), ("Gate", ch.gate != n.gate),
+                                                    ("Output", abs(ch.outputGainDb) > 0.01 || ch.limiter != n.limiter), ("Loudness", false)], quick: { quickPart }) {
+                    InspectorSection("Gate", key: "a.gate", open: false, changed: ch.gate != n.gate,
+                                     help: "Turns the sound down when it is quieter than the threshold (room noise between words)",
+                                     enabled: on({ $0.gate.enabled }, { $0.gate.enabled = $1 }), reset: { resetPart { $0.gate = GateParams() } }) {
+                        slider("Threshold", -100...0, "%.1f dB", get: { $0.gate.thresholdDb }, set: { $0.gate.thresholdDb = $1 })
+                        slider("Range", -100...0, "%.1f dB", get: { $0.gate.rangeDb }, set: { $0.gate.rangeDb = $1 })
+                        slider("Attack", 0.1...100, "%.1f ms", get: { $0.gate.attackMs }, set: { $0.gate.attackMs = $1 })
+                        slider("Release", 1...2000, "%.0f ms", get: { $0.gate.releaseMs }, set: { $0.gate.releaseMs = $1 })
                     }
-                    Text(editor.audioTrack == "A1" ? "The camera / V1 sound" : "Every clip on \(editor.audioTrack), including clips you add later")
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-                .padding(10).background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
-                .help("Effects run in this order: Gate → EQ → Compressor → Output gain → Limiter")
 
-                InspectorSection("Gate", key: "a.gate", open: false, changed: ch.gate != n.gate,
-                                 help: "Turns the sound down when it is quieter than the threshold (room noise between words)",
-                                 enabled: on({ $0.gate.enabled }, { $0.gate.enabled = $1 }), reset: { resetPart { $0.gate = GateParams() } }) {
-                    slider("Threshold", -100...0, "%.1f dB", get: { $0.gate.thresholdDb }, set: { $0.gate.thresholdDb = $1 })
-                    slider("Range", -100...0, "%.1f dB", get: { $0.gate.rangeDb }, set: { $0.gate.rangeDb = $1 })
-                    slider("Attack", 0.1...100, "%.1f ms", get: { $0.gate.attackMs }, set: { $0.gate.attackMs = $1 })
-                    slider("Release", 1...2000, "%.0f ms", get: { $0.gate.releaseMs }, set: { $0.gate.releaseMs = $1 })
-                }
-
-                InspectorSection("EQ", key: "a.eq", open: true, changed: ch.eq != n.eq,
-                                 enabled: on({ $0.eqEnabled }, { $0.eqEnabled = $1 }), reset: { resetPart { $0.eq = AudioChain.neutralBands } }) {
-                    eqGraph
-                    bandEditor
-                }
-
-                InspectorSection("Compressor", key: "a.comp", open: false, changed: ch.compressor != n.compressor,
-                                 help: "Evens out loud and quiet words",
-                                 enabled: on({ $0.compressor.enabled }, { $0.compressor.enabled = $1 }), reset: { resetPart { $0.compressor = CompressorParams() } }) {
-                    slider("Threshold", -60...0, "%.1f dB", get: { $0.compressor.thresholdDb }, set: { $0.compressor.thresholdDb = $1 })
-                    slider("Ratio", 1...20, "%.1f:1", get: { $0.compressor.ratio }, set: { $0.compressor.ratio = $1 })
-                    Divider().opacity(0.4)
-                    slider("Attack", 0.1...200, "%.1f ms", get: { $0.compressor.attackMs }, set: { $0.compressor.attackMs = $1 })
-                    slider("Release", 1...2000, "%.0f ms", get: { $0.compressor.releaseMs }, set: { $0.compressor.releaseMs = $1 })
-                    slider("Knee", 0...24, "%.1f dB", get: { $0.compressor.kneeDb }, set: { $0.compressor.kneeDb = $1 })
-                    slider("Make-up", -24...24, "%+.1f dB", get: { $0.compressor.makeupDb }, set: { $0.compressor.makeupDb = $1 })
-                }
-
-                InspectorSection("Output", key: "a.out", open: true, changed: abs(ch.outputGainDb) > 0.01 || ch.limiter != n.limiter,
-                                 reset: { resetPart { $0.outputGainDb = 0; $0.limiter = LimiterParams() } }) {
-                    slider("Gain", -40...40, "%+.1f dB", get: { $0.outputGainDb }, set: { $0.outputGainDb = $1 })
-                    HStack(spacing: 6) {
-                        Text("Limiter").font(.caption).frame(width: 74, alignment: .leading)
-                        Toggle("", isOn: on({ $0.limiter.enabled }, { $0.limiter.enabled = $1 })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
-                        Text("keeps peaks under the ceiling").font(.caption2).foregroundStyle(.secondary)
+                    InspectorSection("EQ", key: "a.eq", open: true, changed: ch.eq != n.eq,
+                                     enabled: on({ $0.eqEnabled }, { $0.eqEnabled = $1 }), reset: { resetPart { $0.eq = AudioChain.neutralBands } }) {
+                        eqGraph
+                        bandEditor
                     }
-                    if ch.limiter.enabled {
-                        slider("Ceiling", -24...0, "%.1f dBFS", get: { $0.limiter.ceilingDb }, set: { $0.limiter.ceilingDb = $1 })
-                        slider("Release", 1...1000, "%.0f ms", get: { $0.limiter.releaseMs }, set: { $0.limiter.releaseMs = $1 })
-                        slider("Look-ahead", 0...20, "%.1f ms", get: { $0.limiter.lookaheadMs }, set: { $0.limiter.lookaheadMs = $1 })
-                    }
-                }
 
-                InspectorSection("Loudness", key: "a.loud", open: false, changed: false,
-                                 help: "Measures the whole timeline (ITU-R BS.1770). Match sets A1's output gain to reach the target") {
-                    HStack(spacing: 14) {
-                        stat("Integrated", editor.lastLoudness?.lufs ?? -90, "LUFS")
-                        stat("Peak", editor.lastLoudness?.peakDb ?? -90, "dBFS")
-                        Spacer()
-                        Button(busy ? "Measuring…" : "Measure") { busy = true; Task { _ = await editor.handle(["cmd": "analyze_audio"]); busy = false } }.disabled(busy)
+                    InspectorSection("Compressor", key: "a.comp", open: false, changed: ch.compressor != n.compressor,
+                                     help: "Evens out loud and quiet words",
+                                     enabled: on({ $0.compressor.enabled }, { $0.compressor.enabled = $1 }), reset: { resetPart { $0.compressor = CompressorParams() } }) {
+                        slider("Threshold", -60...0, "%.1f dB", get: { $0.compressor.thresholdDb }, set: { $0.compressor.thresholdDb = $1 })
+                        slider("Ratio", 1...20, "%.1f:1", get: { $0.compressor.ratio }, set: { $0.compressor.ratio = $1 })
+                        Divider().opacity(0.4)
+                        slider("Attack", 0.1...200, "%.1f ms", get: { $0.compressor.attackMs }, set: { $0.compressor.attackMs = $1 })
+                        slider("Release", 1...2000, "%.0f ms", get: { $0.compressor.releaseMs }, set: { $0.compressor.releaseMs = $1 })
+                        slider("Knee", 0...24, "%.1f dB", get: { $0.compressor.kneeDb }, set: { $0.compressor.kneeDb = $1 })
+                        slider("Make-up", -24...24, "%+.1f dB", get: { $0.compressor.makeupDb }, set: { $0.compressor.makeupDb = $1 })
                     }
-                    HStack(spacing: 6) {
-                        Text("Target").font(.caption).frame(width: 74, alignment: .leading)
-                        TextField("", value: $target, format: .number).frame(width: 50).textFieldStyle(.roundedBorder)
-                        Text("LUFS").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Match") { busy = true; Task { _ = await editor.handle(["cmd": "match_loudness", "target": target]); busy = false } }.disabled(busy)
-                            .help("Sets A1's output gain so the whole timeline measures the target. Turn the limiter on first. YouTube: about -14")
+
+                    InspectorSection("Output", key: "a.out", open: true, changed: abs(ch.outputGainDb) > 0.01 || ch.limiter != n.limiter,
+                                     reset: { resetPart { $0.outputGainDb = 0; $0.limiter = LimiterParams() } }) {
+                        slider("Gain", -40...40, "%+.1f dB", get: { $0.outputGainDb }, set: { $0.outputGainDb = $1 })
+                        HStack(spacing: 6) {
+                            Text("Limiter").font(.caption).frame(width: 74, alignment: .leading)
+                            Toggle("", isOn: on({ $0.limiter.enabled }, { $0.limiter.enabled = $1 })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                            Text("keeps peaks under the ceiling").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if ch.limiter.enabled {
+                            slider("Ceiling", -24...0, "%.1f dBFS", get: { $0.limiter.ceilingDb }, set: { $0.limiter.ceilingDb = $1 })
+                            slider("Release", 1...1000, "%.0f ms", get: { $0.limiter.releaseMs }, set: { $0.limiter.releaseMs = $1 })
+                            slider("Look-ahead", 0...20, "%.1f ms", get: { $0.limiter.lookaheadMs }, set: { $0.limiter.lookaheadMs = $1 })
+                        }
+                    }
+
+                    InspectorSection("Loudness", key: "a.loud", open: false, changed: false,
+                                     help: "Measures the whole timeline (ITU-R BS.1770). Match sets A1's output gain to reach the target") {
+                        HStack(spacing: 14) {
+                            stat("Integrated", editor.lastLoudness?.lufs ?? -90, "LUFS")
+                            stat("Peak", editor.lastLoudness?.peakDb ?? -90, "dBFS")
+                            Spacer()
+                            Button(busy ? "Measuring…" : "Measure") { busy = true; Task { _ = await editor.handle(["cmd": "analyze_audio"]); busy = false } }.disabled(busy)
+                        }
+                        HStack(spacing: 6) {
+                            Text("Target").font(.caption).frame(width: 74, alignment: .leading)
+                            TextField("", value: $target, format: .number).frame(width: 50).textFieldStyle(.roundedBorder)
+                            Text("LUFS").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Match") { busy = true; Task { _ = await editor.handle(["cmd": "match_loudness", "target": target]); busy = false } }.disabled(busy)
+                                .help("Sets A1's output gain so the whole timeline measures the target. Turn the limiter on first. YouTube: about -14")
+                        }
                     }
                 }
             }.padding(10)

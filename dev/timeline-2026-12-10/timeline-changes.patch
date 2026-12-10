@@ -1,0 +1,730 @@
+diff --git a/Sources/Cutgenie/EditorWindow.swift b/Sources/Cutgenie/EditorWindow.swift
+index 050fdd6..000af54 100644
+--- a/Sources/Cutgenie/EditorWindow.swift
++++ b/Sources/Cutgenie/EditorWindow.swift
+@@ -59,6 +59,43 @@ struct ContentView: View {
+         }.buttonStyle(.borderless)
+         .modifier(InstantTip(text: tip, strip: true))
+     }
++    /// Final Cut's ⌥[ / ⌥]: trims the selected V1 clip if the playhead is on it, otherwise the V1 clip under the playhead
++    func trimToPlayhead(_ edge: String) {
++        let t = time, cs = editor.project.clips
++        let inside = { (c: Clip) in t > c.offset + 0.001 && t < c.offset + c.duration - 0.001 }
++        guard let c = cs.first(where: { $0.id == editor.selectedClip && inside($0) }) ?? cs.first(where: inside) else {
++            editor.lastMessage = "Put the playhead inside a clip to trim it"; return
++        }
++        // the same edit as the keys, so it ripples with the magnet like any other trim
++        let cmd: [String: Any] = ["cmd": "drag_edit", "clip": c.id, "mode": edge == "start" ? "trim_start" : "trim_end",
++                                  "delta": edge == "start" ? t - c.offset : t - (c.offset + c.duration), "magnet_range": 0]
++        Task { await Self.trimAndPark(editor, cmd, start: edge == "start") }
++    }
++    /// after trimming a start to the playhead, the playhead goes to the clip's new start (with the magnet on the timeline
++    /// moved left, so it would otherwise sit later in the video than the frame you chose), like Final Cut
++    static func trimAndPark(_ ed: Editor, _ cmd: [String: Any], start: Bool) async {
++        let from = ed.playhead
++        if start, ed.magnetic, let id = cmd["clip"] as? String, let c = ed.project.clips.first(where: { $0.id == id }) {
++            // Final Cut look: what's left of the playhead goes, and the part you keep slides left from where it was
++            // (not the clip's end shrinking): it and its linked sound glide in from the playhead
++            let cut = from - c.offset
++            Glide.hint[id] = from
++            for a in ed.project.audioClips ?? [] where a.link == id { Glide.hint[a.id] = a.offset + cut }
++        }
++        let r = await ed.handle(cmd)
++        if start, r["ok"] as? Bool == true, let o = r["offset"] as? Double, abs(o - from) > 0.0001 {
++            // the playhead rides along with the clip to its new start
++            let t0 = CACurrentMediaTime()
++            while true {
++                let x = min(1, (CACurrentMediaTime() - t0) / Glide.dur), e = 1 - pow(1 - x, 3)
++                ed.playhead = from + (o - from) * e
++                if x >= 1 { break }
++                try? await Task.sleep(nanoseconds: 8_000_000)
++            }
++            _ = await ed.handle(["cmd": "seek", "time": o])
++        }
++        Glide.hint = [:]
++    }
+     func speedLabel(_ s: Double) -> String { (s == s.rounded() ? String(Int(s)) : String(format: "%g", s)) + "×" }
+     func shuttle(_ dir: Int) {   // Final Cut J / K / L
+         let r = Double(editor.player.rate)
+@@ -124,15 +161,11 @@ struct ContentView: View {
+             toggle("arrow.right.and.line.vertical.and.arrow.left", editor.snapping, "Snapping", "n") { editor.snapping.toggle() }
+             toggle("waveform.path", editor.skimming, "Skimming", "s") { editor.skimming.toggle(); if !editor.skimming { editor.skim(to: nil) } }
+             Divider().frame(width: 20).padding(.vertical, 3)
+-            icon("scissors.circle", "Cut at playhead", "b", .command, strip: true) { run(["cmd": "blade_selected", "at": time]) }
+-            icon("arrow.right.to.line.compact", "Trim start to playhead", "[", .option, strip: true) { run(["cmd": "trim", "clip": editor.selectedClip ?? "", "edge": "start", "to": time], needsClip: true) }
+-            icon("arrow.left.to.line.compact", "Trim end to playhead", "]", .option, strip: true) { run(["cmd": "trim", "clip": editor.selectedClip ?? "", "edge": "end", "to": time], needsClip: true) }
+-            icon("delete.backward", "Delete", .delete, strip: true) { deleteSelected(ripple: true) }
+-            icon("rectangle.dashed", "Delete, leave gap", .delete, .shift, strip: true) {
+-                if editor.selection.count > 1 { run(["cmd": "delete_selected", "ripple": false]); return }
+-                if let o = editor.selectedOverlay { run(["cmd": "overlay_delete", "id": o]) }
+-                else { run(["cmd": "delete", "clip": editor.selectedClip ?? "", "magnetic": false], needsClip: true) }
+-            }
++            icon("arrow.right.to.line.compact", "Trim start to playhead", "[", .option, strip: true) { trimToPlayhead("start") }
++            icon("arrow.left.to.line.compact", "Trim end to playhead", "]", .option, strip: true) { trimToPlayhead("end") }
++            // Delete follows the magnet: on = closes up (Final Cut), off = leaves a gap (Premiere)
++            icon("delete.backward", "Delete", .delete, strip: true) { deleteSelected(ripple: editor.magnetic) }
++            // ⌘B (cut at the playhead) and ⇧⌫ (delete, leave a gap) stay as keys only: see the key handler
+             Divider().frame(width: 20).padding(.vertical, 3)
+             icon("arrow.uturn.backward", "Undo", strip: true) { run(["cmd": "undo"]) }.disabled(!editor.canUndo)
+             icon("arrow.uturn.forward", "Redo", strip: true) { run(["cmd": "redo"]) }.disabled(!editor.canRedo)
+@@ -316,7 +349,8 @@ struct TimelinePanel: View {
+     @State private var rmonitor: Any?
+     let rulerH = 22.0, gfxH = 18.0, videoH = 40.0, audioH = 54.0, labelW = 64.0
+ 
+-    enum Row: Hashable { case lane(Int), video, audio, alane(Int) }
++    enum Row: Hashable { case lane(Int), video, audio, alane(Int)
++        var isVideoRow: Bool { switch self { case .lane, .video: return true; default: return false } } }
+     // the track list and each track's top are worked out once per change, not once per drawn clip (500+ per redraw)
+     nonisolated(unsafe) static var layoutMemo: (key: [Double], rows: [Row], ys: [Row: Double], hs: [Row: Double])?
+     // a track being resized: its height lives here during the drag (only the timeline redraws), and goes into the project at the end
+@@ -498,7 +532,8 @@ struct TimelinePanel: View {
+     /// so the line follows the pointer smoothly while the track grows)
+     func resizeHandle(_ r: Row, _ name: String, top: Bool) -> some View {
+         let key = "\(name) \(top ? "top" : "bottom")"
+-        return Color.clear.frame(height: 5).contentShape(Rectangle())
++        // 10 pt, half over the line on each side, so it's easy to hit on a slim track too
++        return Color.clear.frame(height: 10).contentShape(Rectangle()).offset(y: top ? -5 : 5)
+             // the edge being grabbed lights up across the track name, so it is clear which track will change
+             .overlay(alignment: top ? .top : .bottom) {
+                 if resizeHover == key { Rectangle().fill(Brand.accent).frame(height: 2) }
+@@ -539,7 +574,8 @@ struct TimelinePanel: View {
+                 TrackHeader(editor: editor, name: name, isVideo: { if case .alane = r { return false }; return r != .audio }(),
+                             height: height(r), synced: on, hidden: (editor.project.hiddenTracks ?? []).contains(name), canLock: true,
+                             soundOff: (editor.project.hiddenTracks ?? []).contains("\(name) SOUND"),
+-                            resetHeight: { var d = editor.project.trackHeights ?? [:]; d[name] = nil; editor.project.trackHeights = d.isEmpty ? nil : d })
++                            resetHeight: { var d = editor.project.trackHeights ?? [:]; d[name] = nil; editor.project.trackHeights = d.isEmpty ? nil : d },
++                            setAll: { h in for x in rows where x.isVideoRow == r.isVideoRow { editor.setTrackHeight(self.name(x), h) } })
+                     .equatable()
+                     .frame(width: labelW, height: height(r)).background(Color(white: r == .video ? 0.17 : 0.14))
+                     .overlay { if trackDrop == name, trackDrag != name { RoundedRectangle(cornerRadius: 3).stroke(Brand.accent, lineWidth: 2).padding(1) } }
+@@ -556,8 +592,12 @@ struct TimelinePanel: View {
+                             if let to = trackDrop, to != name { Task { _ = await editor.handle(["cmd": "move_track", "track": name, "to": to]) } }
+                             trackDrag = nil; trackDrop = nil
+                         })
+-                    .overlay(alignment: .bottom) { resizeHandle(r, name, top: false) }
+-                    .overlay(alignment: .top) { resizeHandle(r, name, top: true) }
++                    // one edge per track, so a line between two tracks always belongs to just one of them (like Premiere):
++                    // video tracks grow upward from their top line, audio tracks downward from their bottom line
++                    .overlay { if resizeHover?.hasPrefix(name + " ") == true { RoundedRectangle(cornerRadius: 3).stroke(Brand.accent.opacity(0.7), lineWidth: 1.5).padding(1) } }
++                    .overlay(alignment: r.isVideoRow ? .top : .bottom) { resizeHandle(r, name, top: r.isVideoRow) }
++                    // the handle reaches over the line into the next track: draw this track above that one
++                    .zIndex(r.isVideoRow ? Double(rows.firstIndex(of: r) ?? 0) : -Double(rows.firstIndex(of: r) ?? 0))
+                     .overlay(Rectangle().frame(height: 0.5).foregroundStyle(Color.black), alignment: .bottom)
+             }
+             }
+@@ -579,7 +619,7 @@ struct TimelinePanel: View {
+             mainColumn
+         }
+         .coordinateSpace(name: "toolstrip")
+-        .overlay(alignment: .topLeading) { ToolTipView() }
++        .overlay(alignment: .topLeading) { ToolTipView().zIndex(100) }
+     }
+     var mainColumn: some View {
+         VStack(spacing: 0) {
+@@ -715,7 +755,10 @@ struct TimelineCanvas: View {
+     @State private var fadeDrag: (id: String, out: Bool, value: Double)? = nil   // fade handle being dragged   // volume line / keyframe being dragged
+     @State private var dupDrag = false
+     @State private var selAnchor: String? = nil    // last clip clicked: ⇧-click selects everything from it to the clicked one
+-    @State private var groupDt: Double? = nil      // moving several selected items (a group) together: how far, while dragging
++    @State private var glideTick = 0
++    @State private var groupDtRaw: Double? = nil   // moving several selected items (a group) together: how far, while dragging
++    @State private var groupBase: [Double] = []     // the timeline when the group was dropped: the offset applies only until it changes
++    var groupDt: Double? { groupBase.isEmpty || groupBase == editor.project.clips.map(\.offset) + (editor.project.audioClips ?? []).map(\.offset) + (editor.project.upperClips ?? []).map(\.offset) ? groupDtRaw : nil }
+     @State private var snapX: Double? = nil            // snap line while an edge is stuck
+     @State private var volStartY = 0.0                  // ⌥-drag: move a copy, leave the original
+     @State private var trimHint: (x: Double, text: String)? = nil   // Trim tool: live position line + numbers
+@@ -740,6 +783,9 @@ struct TimelineCanvas: View {
+         Canvas { ctx0, size in
+             let drawStart = CACurrentMediaTime(); defer { DrawTiming.add(CACurrentMediaTime() - drawStart) }
+             _ = wfTick      // redraw when waveforms / thumbnails arrive
++            _ = glideTick
++            Glide.prepare(ed.project)
++            defer { if Glide.running { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 120) { glideTick &+= 1 } } }
+             // content is drawn in timeline coordinates, shifted by the scroll position; only what is visible is drawn
+             let t0 = sx / pps, t1 = (sx + size.width) / pps
+             var rctx = ctx0; rctx.translateBy(x: -sx, y: 0)
+@@ -798,6 +844,8 @@ struct TimelineCanvas: View {
+                     c.duration = max(0.04, raw.duration + ap.duration - a0.duration)
+                 }
+                 if let g = groupDt, ed.selection.contains(c.id) { c.offset += g }
++                // glides to its new place after an edit; while dragging, only clips making room (magnetic) glide, the rest follow the pointer
++                (c.offset, c.duration) = Glide.at(c.id, c.offset, c.duration, live: session != nil && TimelineCanvas.shuffle[c.id] == nil && !false)
+                 if c.offset + c.duration < t0 || c.offset > t1 { continue }
+                 let row: TimelinePanel.Row = (c.lane ?? 0) >= 1 ? .lane(c.lane!) : .video
+                 let r = CGRect(x: x(c.offset), y: panel.rowY(row) + 2, width: max(2, x(c.duration) - 1), height: panel.height(row) - 4)
+@@ -828,9 +876,14 @@ struct TimelineCanvas: View {
+             }
+             // video + audio clips
+             let vy = panel.rowY(.video), ay = panel.rowY(.audio)
+-            for raw in ed.project.clips {
++            // the clip being dragged is drawn last, over the clip it passes (no flicker as it crosses)
++            let moving = { (c: Clip) in ed.preview?.id == c.id || (groupDt != nil && ed.selection.contains(c.id)) }
++            for raw in ed.project.clips.filter({ !moving($0) }) + ed.project.clips.filter(moving) {
+                 var c = (ed.preview?.id == raw.id ? ed.preview : nil) ?? raw
++                if ed.preview?.id != raw.id, let o = TimelineCanvas.shuffle[raw.id] { c.offset = o }   // magnetic move: others make room
+                 if let g = groupDt, ed.selection.contains(c.id) { c.offset += g }
++                // glides to its new place after an edit; while dragging, only clips making room (magnetic) glide, the rest follow the pointer
++                (c.offset, c.duration) = Glide.at(c.id, c.offset, c.duration, live: session != nil && TimelineCanvas.shuffle[c.id] == nil && !false)
+                 if c.offset + c.duration < t0 || c.offset > t1 { continue }
+                 let path = assets[c.asset] ?? ""
+                 let isVideo = !(path.hasSuffix(".wav") || path.hasSuffix(".mp3") || path.hasSuffix(".m4a"))
+@@ -893,7 +946,14 @@ struct TimelineCanvas: View {
+                     a.offset = max(0, raw.offset + up.offset - v0.offset)
+                     if up.sourceIn != v0.sourceIn || up.duration != v0.duration { a.sourceIn = raw.sourceIn + (up.sourceIn - v0.sourceIn) / max(v0.sp, 0.01); a.duration = up.duration }
+                 }
++                if audioPreview?.id != raw.id, let l = raw.link, let pv = ed.preview, pv.id == l, let v0 = ed.project.clips.first(where: { $0.id == l }) {
++                    // its V1 picture is being trimmed or moved: the sound follows on screen, the way it will after the edit
++                    a = Editor.followPicture(a, was: raw, picture: v0, now: pv)
++                }
++                if let l = raw.link, let o = TimelineCanvas.shuffle[l], let v0 = ed.project.clips.first(where: { $0.id == l }) { a.offset = raw.offset + o - v0.offset }
+                 if let g = groupDt, ed.selection.contains(a.id) { a.offset += g }
++                // glides to its new place after an edit; while dragging, only clips making room (magnetic) glide, the rest follow the pointer
++                (a.offset, a.duration) = Glide.at(a.id, a.offset, a.duration, live: session != nil && TimelineCanvas.shuffle[a.id] == nil && !(a.link.map { TimelineCanvas.shuffle[$0] != nil } ?? false))
+                 if a.offset + a.duration < t0 || a.offset > t1 { continue }
+                 let sel = ed.selection.contains(a.id)
+                 let ar = CGRect(x: x(a.offset), y: panel.rowY(.alane(a.lane)) + 2, width: max(2, x(a.duration) - 1), height: panel.height(.alane(a.lane)) - 4)
+@@ -1184,10 +1244,12 @@ struct TimelineCanvas: View {
+     }
+ 
+     nonisolated(unsafe) static var committing = false
++    nonisolated(unsafe) static var shuffle: [String: Double] = [:]   // magnetic move preview: V1 clip id -> where it goes
+     /// apply an edit; the dragged item stays drawn where it was dropped until the timeline has the new positions (no jump back)
+     func commit(_ cmd: [String: Any]) {
+         TimelineCanvas.committing = true
+-        Task { _ = await editor.handle(cmd); editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
++        if groupDtRaw != nil { groupBase = editor.project.clips.map(\.offset) + (editor.project.audioClips ?? []).map(\.offset) + (editor.project.upperClips ?? []).map(\.offset) }
++        Task { _ = await editor.handle(cmd); groupDtRaw = nil; groupBase = []; TimelineCanvas.shuffle = [:]; editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
+     }
+     nonisolated(unsafe) static var rightClick: ((CGPoint) -> NSMenu?)?
+ 
+@@ -1605,8 +1667,16 @@ struct TimelineCanvas: View {
+                 if nearEnd || nearStart {
+                     let at = nearEnd ? c.offset + c.duration : c.offset
+                     let cs = editor.project.clips, f = editor.frameLength * 0.6
+-                    if cs.contains(where: { abs($0.offset + $0.duration - at) < f }) && cs.contains(where: { abs($0.offset - at) < f }) {
++                    // magnetic timeline: a ripple trim of the edge you grabbed (the clips after it close up or make room, like
++                    // Premiere's ripple edit); ⇧, or magnetic off: roll the cut between the two clips (total length stays)
++                    let roll = !editor.magnetic || mods.contains(.shift)
++                    if roll && cs.contains(where: { abs($0.offset + $0.duration - at) < f }) && cs.contains(where: { abs($0.offset - at) < f }) {
+                         s = ("roll", String(at), nil, st.x)
++                    } else if !roll {
++                        // grab the clip whose edge is under the pointer: its end if the pointer is on the left of the cut
++                        if ts < at, let a = cs.first(where: { abs($0.offset + $0.duration - at) < f }) { s = ("clip", a.id, .trimEnd, st.x) }
++                        else if let b = cs.first(where: { abs($0.offset - at) < f }) { s = ("clip", b.id, .trimStart, st.x) }
++                        else { s = ("clip", c.id, nearEnd ? .trimEnd : .trimStart, st.x) }
+                     }
+                 } else { s = (mods.contains(.option) ? "slide" : "slip", c.id, nil, st.x) }
+                 if !s.kind.hasPrefix("clip") { editor.selection = [c.id]; editor.selectedClip = c.id }
+@@ -1673,7 +1743,7 @@ struct TimelineCanvas: View {
+         let laneMove = s.mode == .move && linkedOnly && (
+             (s.kind == "clip" && startRow == .video && panel.videoLaneAt(loc.y) != nil)
+             || (s.kind == "vup" && ({ if case .video? = panel.rowAt(loc.y) { return true }; return false }() || (panel.videoLaneAt(loc.y).map { $0 != ownLane } ?? false))))
+-        if laneMove { groupDt = nil }
++        if laneMove { groupDtRaw = nil }
+         if s.mode == .move, !laneMove, !dupDrag, editor.tool == "select", editor.selection.count > 1, editor.selection.contains(s.id),
+            ["clip", "vup", "gfx", "aud"].contains(s.kind) {
+             // several items selected (a group, linked sound, select-to-the-right...): they all move together
+@@ -1686,7 +1756,7 @@ struct TimelineCanvas: View {
+                 + (editor.project.audioClips ?? []).filter { editor.selection.contains($0.id) }.map { $0.offset + $0.duration }
+             let span = (ends.max() ?? first) - first
+             let moved = max(0, first + dt)
+-            groupDt = snapMove(moved, span, editor.selection) - first
++            groupDtRaw = snapMove(moved, span, editor.selection) - first
+             return
+         }
+         switch s.kind {
+@@ -1695,19 +1765,23 @@ struct TimelineCanvas: View {
+                 if m == .move, let l = panel.videoLaneAt(loc.y), startRow == .video, !dupDrag, var u = editor.project.clips.first(where: { $0.id == s.id }) {
+                     // V1 clip dragged up onto a video track: show it there
+                     u.lane = l; u.offset = snapMove(max(0, ((u.offset + dt) * editor.exactFPS).rounded() / editor.exactFPS), u.duration, [u.id])
+-                    upPreview = u; editor.preview = nil
++                    upPreview = u; editor.preview = nil; TimelineCanvas.shuffle = [:]
+                     trimHint = loc.y < panel.rulerH ? (u.offset * pps, "New track V\(l + 1)") : nil
+                     return
+                 }
+                 upPreview = nil
+-                editor.preview = editor.dragResult(m, clip: s.id, delta: dt, magnetRange: editor.snapping ? Self.snapPx / pps : 0)
++                let mr = editor.snapping ? Self.snapPx / pps : 0
++                editor.preview = m == .move && !editor.magnetic && !dupDrag ? editor.freeMove(s.id, delta: dt, magnetRange: mr)
++                    : editor.dragResult(m, clip: s.id, delta: dt, magnetRange: mr)
+                 if let pv = editor.preview, editor.snapping {
+                     let pts = editor.snapPoints(excluding: [s.id])
+                     setSnap([pv.offset, pv.offset + pv.duration].first { e in pts.contains { abs($0 - e) < 0.0005 } }.map { $0 * pps })
+                 }
+                 // magnetic move: show where the clip will drop in (the other clips close up around it)
++                TimelineCanvas.shuffle = [:]
+                 if m == .move && editor.magnetic && !dupDrag && !(startRow == .audio && { if case .alane? = panel.rowAt(loc.y) { return true }; return false }()) {
+                     trimHint = (editor.magneticDropTime(s.id, delta: dt) * pps, "Drop here")
++                    TimelineCanvas.shuffle = editor.magneticShuffle(s.id, delta: dt)
+                 }
+             }
+         case "vup":
+@@ -1739,7 +1813,9 @@ struct TimelineCanvas: View {
+             editor.overlayPreview = o
+         case "aud":
+             guard let m = s.mode, var a = editor.project.audioClips?.first(where: { $0.id == s.id }) else { return }
+-            func snap(_ t: Double) -> Double { snapEdge(t, [a.id]) }
++            let a0 = a, pic = a.link.flatMap { l in editor.project.clips.first(where: { $0.id == l }) }
++            // don't snap to its own linked picture's edges (it would stick there): it moves with them
++            func snap(_ t: Double) -> Double { snapEdge(t, Set([a.id] + (a.link.map { [$0] } ?? []))) }
+             switch m {
+             case .move:
+                 a.offset = snapMove(max(0, a.offset + dt), a.duration, [a.id])
+@@ -1754,6 +1830,15 @@ struct TimelineCanvas: View {
+             case .trimEnd: a.duration = max(0.05, snap(a.offset + a.duration + dt) - a.offset)
+             }
+             audioPreview = a
++            if var v = pic, m != .move || a.lane == a0.lane {
++                // linked V1 picture takes the same edit on screen, as it will when you let go
++                switch m {
++                case .move: v.offset = max(0, v.offset + a.offset - a0.offset)
++                case .trimStart: let d = max(-v.sourceIn / v.sp, min(a.offset - a0.offset, v.duration - 0.05)); v.offset += d; v.sourceIn += d * v.sp; v.duration -= d
++                case .trimEnd: v.duration = max(0.05, v.duration + a.duration - a0.duration)
++                }
++                editor.preview = v
++            }
+         case "fade":
+             guard var f = fadeDrag, let v = volTarget(f.id) else { return }
+             let raw = f.out ? (v.rect.maxX - loc.x) / pps : (loc.x - v.rect.minX) / pps
+@@ -1815,8 +1900,9 @@ struct TimelineCanvas: View {
+         TimelineCanvas.committing = false
+         dbLabel.text = nil
+         defer {
+-            session = nil; marquee = nil; trimHint = nil; dupDrag = false; snapX = nil; groupDt = nil
+-            if !TimelineCanvas.committing { editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
++            session = nil; marquee = nil; trimHint = nil; dupDrag = false; snapX = nil
++            // while an edit is being applied, everything stays drawn where it was dropped (no flash back to the old place)
++            if !TimelineCanvas.committing { groupDtRaw = nil; TimelineCanvas.shuffle = [:]; editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
+         }
+         if let g = groupDt {
+             if abs(g * pps) >= 2 { commit(["cmd": "move_items", "delta": g]) }
+@@ -2126,8 +2212,9 @@ enum KeyHandler {
+                     let inside: (Clip) -> Bool = { at > $0.offset + fr * 0.5 && at < $0.offset + $0.duration - fr * 0.5 }
+                     let target = ed.project.clips.first { $0.id == ed.selectedClip && inside($0) } ?? ed.project.clips.first(where: inside)
+                     if let c = target {
+-                        run(["cmd": "drag_edit", "clip": c.id, "mode": isStart ? "trim_start" : "trim_end",
+-                             "delta": isStart ? at - c.offset : at - (c.offset + c.duration), "magnet_range": 0])
++                        let cmd: [String: Any] = ["cmd": "drag_edit", "clip": c.id, "mode": isStart ? "trim_start" : "trim_end",
++                                                  "delta": isStart ? at - c.offset : at - (c.offset + c.duration), "magnet_range": 0]
++                        Task { await ContentView.trimAndPark(ed, cmd, start: isStart) }
+                     } else { ed.lastMessage = "Put the skimmer or playhead inside a clip to trim it" }
+                 case ("=", [.command]), ("+", [.command]), ("=", [.command, .shift]): ed.smoothZoom(to: ed.pxPerSec * 1.5)
+                 case ("-", [.command]): ed.smoothZoom(to: ed.pxPerSec / 1.5)
+@@ -2233,6 +2320,7 @@ struct TrackHeader: View, Equatable {
+     let name: String, isVideo: Bool, height: Double, synced: Bool, hidden: Bool, canLock: Bool
+     var soundOff = false
+     let resetHeight: () -> Void
++    var setAll: (Double) -> Void = { _ in }
+     static func == (a: TrackHeader, b: TrackHeader) -> Bool {
+         a.name == b.name && a.isVideo == b.isVideo && a.height == b.height && a.synced == b.synced && a.hidden == b.hidden && a.canLock == b.canLock && a.soundOff == b.soundOff
+     }
+@@ -2278,14 +2366,21 @@ struct TrackHeader: View, Equatable {
+         }
+         .contentShape(Rectangle())
+         .onHover { hover = $0 }
++        // double-click: switch between small and large
++        .onTapGesture(count: 2) { editor.setTrackHeight(name, height < 70 ? 110 : 34) }
+         .contextMenu {
+             if canLock { Button(synced ? "Lock track" : "Unlock track") { run(["cmd": "sync_lock", "track": name, "on": !synced]) } }
+             Button(isVideo ? (hidden ? "Show track" : "Hide track") : (hidden ? "Unmute track" : "Mute track")) { run(["cmd": "track_hidden", "track": name, "on": !hidden]) }
+             if hasSoundToggle { Button(soundOff ? "Turn on clip sound" : "Turn off clip sound") { run(["cmd": "track_hidden", "track": "\(name) SOUND", "on": !soundOff]) } }
+             Divider()
+-            Button("Make taller") { editor.setTrackHeight(name, height + 30) }
+-            Button("Make slimmer") { editor.setTrackHeight(name, height - 30) }
+-            Button("Reset height") { resetHeight() }
++            Menu("Size") {
++                Button("Small") { editor.setTrackHeight(name, 34) }
++                Button("Medium") { editor.setTrackHeight(name, 64) }
++                Button("Large") { editor.setTrackHeight(name, 110) }
++                Divider()
++                Button(isVideo ? "Set all video tracks to this size" : "Set all audio tracks to this size") { setAll(height) }
++                Button("Reset size") { resetHeight() }
++            }
+             Divider()
+             let n = Int(name.dropFirst()) ?? 1
+             if isVideo {
+@@ -2394,15 +2489,18 @@ final class ToolTip: ObservableObject {
+ struct InstantTip: ViewModifier {
+     let text: String
+     var strip = false
++    @State private var midY = 0.0
+     @ViewBuilder func body(content: Content) -> some View {
+         if !strip { content.help(text) } else {
+-        content.background(GeometryReader { g in
+-            Color.clear.onHover { h in
++        // the hover is watched on the button itself (a layer behind it never got the mouse); its place comes from behind
++        content
++            .background(GeometryReader { g in Color.clear.onAppear { midY = g.frame(in: .named("toolstrip")).midY }
++                .onChange(of: g.frame(in: .named("toolstrip")).midY) { _, y in midY = y } })
++            .onHover { h in
+                 let t = ToolTip.shared
+-                if h { t.y = g.frame(in: .named("toolstrip")).midY; t.text = text } else if t.text == text { t.text = "" }
++                if h { t.y = midY; t.text = text } else if t.text == text { t.text = "" }
+             }
+-        })
+-        .accessibilityLabel(text)
++            .accessibilityLabel(text)
+         }
+     }
+ }
+@@ -2418,3 +2516,48 @@ struct ToolTipView: View {
+         }
+     }
+ }
++
++
++/// Final Cut-style glide: when an edit moves or resizes clips (delete, ripple trim, roll, gap closing, undo), and while
++/// clips make room in a magnetic drag, each slides from where it was drawn to its new place instead of jumping.
++/// Drawing only: the project already has the new times.
++enum Glide {
++    struct A { var fo: Double; var fd: Double; var t0: Double }
++    nonisolated(unsafe) static var drawn: [String: (Double, Double)] = [:]     // where each item was drawn last frame
++    nonisolated(unsafe) static var target: [String: (Double, Double)] = [:]    // where it should be
++    nonisolated(unsafe) static var anim: [String: A] = [:]
++    nonisolated(unsafe) static var hint: [String: Double] = [:]     // where an item should glide in from, if not where it was drawn
++    static let dur = 0.22
++    static var running: Bool { !anim.isEmpty }
++    nonisolated(unsafe) static var fresh: [Double] = []     // where items that just appeared start (the right halves of a cut)
++    /// a cut (blade, ⌘B) stays perfectly still: the left half only got shorter where a new piece now starts
++    static func prepare(_ p: Project) {
++        // forget items that are gone: a new piece can get the name of a deleted clip, and must not glide from its place
++        var ids = Set(p.clips.map(\.id)); ids.formUnion((p.upperClips ?? []).map(\.id)); ids.formUnion((p.audioClips ?? []).map(\.id))
++        if target.keys.contains(where: { !ids.contains($0) }) {
++            target = target.filter { ids.contains($0.key) }; drawn = drawn.filter { ids.contains($0.key) }; anim = anim.filter { ids.contains($0.key) }
++        }
++        var f: [Double] = []
++        for c in p.clips + (p.upperClips ?? []) where target[c.id] == nil { f.append(c.offset) }
++        for a in p.audioClips ?? [] where target[a.id] == nil { f.append(a.offset) }
++        fresh = target.isEmpty ? [] : f
++    }
++    static func at(_ id: String, _ o: Double, _ d: Double, live: Bool) -> (Double, Double) {
++        let now = CACurrentMediaTime()
++        if live { anim[id] = nil; target[id] = (o, d); drawn[id] = (o, d); return (o, d) }
++        let split = { (t: (Double, Double)) in abs(t.0 - o) < 0.0005 && d < t.1 && fresh.contains { abs($0 - (o + d)) < 0.0005 } }
++        if let t = target[id], abs(t.0 - o) > 0.0005 || abs(t.1 - d) > 0.0005, !split(t), let w = drawn[id], abs(w.0 - o) < 600 {
++            if let h = hint.removeValue(forKey: id) { anim[id] = A(fo: h, fd: d, t0: now) }   // e.g. trim start: kept part slides in
++            else { anim[id] = A(fo: w.0, fd: w.1, t0: now) }       // starts from where it is now, even mid-glide
++        }
++        target[id] = (o, d)
++        var r = (o, d)
++        if let a = anim[id] {
++            let x = min(1, (now - a.t0) / dur), e = 1 - pow(1 - x, 3)     // ease out
++            r = (a.fo + (o - a.fo) * e, a.fd + (d - a.fd) * e)
++            if x >= 1 { anim[id] = nil }
++        }
++        drawn[id] = r
++        return r
++    }
++}
+diff --git a/Sources/Cutgenie/ProjectManager.swift b/Sources/Cutgenie/ProjectManager.swift
+index ea7b86b..35ea0a6 100644
+--- a/Sources/Cutgenie/ProjectManager.swift
++++ b/Sources/Cutgenie/ProjectManager.swift
+@@ -578,11 +578,14 @@ struct ExportPill: View {
+         } else if let u = editor.lastExport, !hideDone {
+             HStack(spacing: 5) {
+                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 11))
+-                Button("Exported · Show") { NSWorkspace.shared.activateFileViewerSelecting([u]) }.buttonStyle(.borderless).font(.system(size: 10))
++                // one line, one word: click it to show the file in Finder
++                Button("Exported") { NSWorkspace.shared.activateFileViewerSelecting([u]) }.buttonStyle(.borderless)
++                    .font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize()
+                 Button { hideDone = true } label: { Image(systemName: "xmark").font(.system(size: 8)) }.buttonStyle(.borderless)
+             }
+-            .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(Color.green.opacity(0.12)))
+-            .help(u.path)
++            .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Color.green.opacity(0.12)))
++            .fixedSize()
++            .help("Show in Finder: \(u.path)")
+         }
+     }
+ }
+diff --git a/Sources/CutgenieCore/Editor.swift b/Sources/CutgenieCore/Editor.swift
+index 3d0319f..8ad82bf 100644
+--- a/Sources/CutgenieCore/Editor.swift
++++ b/Sources/CutgenieCore/Editor.swift
+@@ -1020,6 +1020,29 @@ public final class Editor: ObservableObject {
+ 
+     // MARK: magnetic timeline helpers
+     /// moves every graphic connected to `clip` by `d` seconds
++    /// magnetic timeline (Final Cut's connected clips): what sits above or below a V1 clip (V2+ clips, extra sound,
++    /// loose graphics, titles, markers) is attached to the V1 clip under its start and moves with it when that clip moves.
++    /// Linked sound follows its own picture elsewhere; graphics connected to a clip are moved by shiftConnected.
++    func carryConnected(_ p: inout Project, was: [Clip], moves: [String: Double]) {
++        func d(_ t: Double) -> Double {
++            guard let c = was.first(where: { t >= $0.offset - frame * 0.25 && t < $0.offset + $0.duration - frame * 0.25 }) else { return 0 }
++            return moves[c.id] ?? 0
++        }
++        if var up = p.upperClips {
++            for k in up.indices where synced(p, video: up[k].lane ?? 1) { up[k].offset = max(0, up[k].offset + d(up[k].offset)) }
++            p.upperClips = up
++        }
++        if var ac = p.audioClips {
++            for k in ac.indices where ac[k].link == nil && synced(p, audio: ac[k].lane) { ac[k].offset = max(0, ac[k].offset + d(ac[k].offset)) }
++            p.audioClips = ac
++        }
++        if var ov = p.overlays {
++            for k in ov.indices where ov[k].connectedTo == nil && synced(p, video: ov[k].lane) { ov[k].offset = max(0, ov[k].offset + d(ov[k].offset)) }
++            p.overlays = ov
++        }
++        for k in p.titles.indices { p.titles[k].at = max(0, p.titles[k].at + d(p.titles[k].at)) }
++        if var mk = p.markers { for k in mk.indices where mk[k].clip == nil { mk[k].time += d(mk[k].time) }; p.markers = mk }
++    }
+     func shiftConnected(_ p: inout Project, clip: String, by d: Double) {
+         if d != 0, var mk = p.markers { for k in mk.indices where mk[k].clip == clip { mk[k].time += d }; p.markers = mk }
+         guard d != 0, var ov = p.overlays else { return }
+@@ -1206,6 +1229,16 @@ public final class Editor: ObservableObject {
+         for a in project.audioClips ?? [] where !ex.contains(a.id) && !(a.link.map { ex.contains($0) } ?? false) { m += [a.offset, a.offset + a.duration] }
+         return m
+     }
++    /// magnetic move preview: where every other V1 clip goes if the clip is dropped here (they close up around its new slot)
++    public func magneticShuffle(_ id: String, delta: Double) -> [String: Double] {
++        guard let old = project.clips.first(where: { $0.id == id }) else { return [:] }
++        var rest = project.clips.filter { $0.id != old.id }.sorted { $0.offset < $1.offset }
++        let idx = rest.firstIndex { $0.offset + $0.duration / 2 > old.offset + delta } ?? rest.count
++        rest.insert(old, at: idx)
++        var t = 0.0, out: [String: Double] = [:]
++        for c in rest { if c.id != id { out[c.id] = t }; t += c.duration }
++        return out
++    }
+     public func magneticDropTime(_ id: String, delta: Double) -> Double {
+         guard let old = project.clips.first(where: { $0.id == id }) else { return 0 }
+         let target = old.offset + delta
+@@ -1213,6 +1246,10 @@ public final class Editor: ObservableObject {
+         let idx = rest.firstIndex { $0.offset + $0.duration / 2 > target } ?? rest.count
+         return rest.prefix(idx).reduce(0) { $0 + $1.duration }
+     }
++    /// magnetic off: where a moved V1 clip lands (exactly where dropped, over whatever is there)
++    public func freeMove(_ id: String, delta: Double, magnetRange: Double) -> Clip? {
++        project.clips.first(where: { $0.id == id }).map { isolated(.move, $0, delta: delta, magnetRange: magnetRange) }
++    }
+     func isolated(_ m: DragMode, _ c: Clip, delta: Double, magnetRange: Double) -> Clip {
+         let magnets = snapPoints(excluding: [c.id])
+         return TimelineEdit.apply(m, clip: c, delta: delta, clips: [c], mediaDuration: mediaDuration[c.asset],
+@@ -1229,6 +1266,31 @@ public final class Editor: ObservableObject {
+     // Cut the clip that spans time t into two (no-op if t is already on a cut).
+     /// Linked sound always stays with its picture, whatever the edit (any track): it keeps the same place relative to the clip's
+     /// media, its own sound keeps the clip's exact length if it had it, and it goes when its picture is deleted.
++    /// where a linked sound recording goes when its picture changes (trim, roll, slip, slide, move...): an edge that lined up
++    /// with the picture's edge keeps lining up (taking the same trim); the rest keeps its place against the picture's media
++    public static func followPicture(_ cur: AudioClip, was a0: AudioClip, picture v0: Clip, now v: Clip) -> AudioClip {
++        var a = cur
++        let tol = 0.002
++        let vIn = v.audioSource?.sourceIn ?? v.sourceIn, v0In = v0.audioSource?.sourceIn ?? v0.sourceIn
++        // picture unchanged: the sound itself was edited (e.g. ⌥-click trim on it alone), leave it as it is
++        if v.offset == v0.offset && v.duration == v0.duration && vIn == v0In { return cur }
++        let startTied = abs(a0.offset - v0.offset) < tol, endTied = abs((a0.offset + a0.duration) - (v0.offset + v0.duration)) < tol
++        // an edge that didn't line up keeps its place against the picture's media, from the sound as it is now
++        // (a cut in this same edit, e.g. the blade, has already shortened it)
++        let anchor = (a0.offset - a0.sourceIn) - (v0.offset - v0In)
++        let toTime = { (src: Double) in anchor + v.offset - vIn + src }
++        let end = endTied ? v.offset + v.duration : toTime(cur.sourceIn + cur.duration)
++        if startTied {
++            a.offset = v.offset; a.sourceIn = max(0, a0.sourceIn + (vIn - v0In))
++        } else {
++            a.sourceIn = cur.sourceIn; a.offset = max(0, toTime(cur.sourceIn))
++        }
++        a.duration = max(0.01, end - a.offset)
++        let ds = a.sourceIn - a0.sourceIn
++        if abs(ds) > 0.0001 { a.keys = a0.keys?.map { VolKey(t: $0.t - ds, db: $0.db) } }
++        return a
++    }
++
+     func reconcileLinks(_ p: inout Project, before: Project) {
+         guard var ac = p.audioClips, ac.contains(where: { $0.link != nil }) else { return }
+         let vNow = Dictionary((p.clips + (p.upperClips ?? [])).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+@@ -1248,9 +1310,7 @@ public final class Editor: ObservableObject {
+                 ac[k].offset = v.offset; ac[k].sourceIn = vIn; ac[k].duration = v.duration
+                 if abs(ds) > 0.0001 { ac[k].keys = ac[k].keys?.map { VolKey(t: $0.t - ds, db: $0.db) } }
+             } else {
+-                // other sound (or trimmed differently): keeps its place against the picture's media
+-                let anchor = (a0.offset - a0.sourceIn) - (v0.offset - v0In)
+-                ac[k].offset = max(0, anchor + v.offset - vIn + ac[k].sourceIn)
++                ac[k] = Editor.followPicture(ac[k], was: a0, picture: v0, now: v)
+             }
+         }
+         if !gone.isEmpty { ac.removeAll { gone.contains($0.id) } }
+@@ -1462,11 +1522,45 @@ public final class Editor: ObservableObject {
+         close(&p.clips)
+         if var u = p.upperClips { close(&u); p.upperClips = u }
+     }
++    /// magnetic timeline: V1 has no gaps, whatever made them (delete, move, trim, drop...); everything after a gap moves
++    /// up with it (V2+, sound, titles, markers), like Final Cut's primary storyline. Switch magnetic off to leave gaps.
++    public var keepGaps = false
++    func closeGaps(_ p: inout Project, before: Project) {
++        let ids = p.clips.sorted { $0.offset < $1.offset }.map(\.id)
++        let was = Dictionary(before.clips.map { ($0.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
++        var t = 0.0
++        for id in ids {
++            guard let k = p.clips.firstIndex(where: { $0.id == id }) else { continue }
++            let c = p.clips[k], gap = c.offset - t
++            guard gap > frame * 0.5 else { t = c.offset + c.duration; continue }
++            if let w = was[id], abs(w - c.offset) > 0.0001 {
++                // this clip was itself moved by the edit (e.g. dragged with its sound): it snaps back into place on its
++                // own; nothing else on the timeline moves (its linked sound follows it, its graphics come with it)
++                p.clips[k].offset -= gap; shiftConnected(&p, clip: id, by: -gap)
++                if var ac = p.audioClips {
++                    for j in ac.indices where ac[j].link == id { ac[j].offset = max(0, ac[j].offset - gap) }
++                    p.audioClips = ac
++                }
++            } else {
++                rippleAfter(&p, from: c.offset, by: -gap, except: nil)
++            }
++            t = (p.clips.first(where: { $0.id == id }).map { $0.offset + $0.duration }) ?? t
++        }
++        // a sound that started before its picture can't go before 0:00: its start is trimmed there, staying in sync
++        if var ac = p.audioClips {
++            for k in ac.indices where ac[k].offset < 0 {
++                let d = -ac[k].offset; ac[k].offset = 0; ac[k].sourceIn += d; ac[k].duration = max(frame, ac[k].duration - d)
++                ac[k].keys = ac[k].keys?.map { VolKey(t: $0.t - d, db: $0.db) }
++            }
++            p.audioClips = ac
++        }
++    }
+     func mutate(_ f: (inout Project) throws -> Void) async throws {
+         let before = project
+         var p = project
+         let m0 = CACurrentMediaTime()
+         try f(&p)
++        if magnetic && !keepGaps { closeGaps(&p, before: before) }
+         let m1 = CACurrentMediaTime()
+         if !noReconcile { reconcileLinks(&p, before: before) }
+         frameAlign(&p, before: before)
+@@ -2064,6 +2158,7 @@ public final class Editor: ObservableObject {
+                 } else if edge == "end" {
+                     k.duration = to - k.offset
+                 } else { throw RenderError.message("edge must be start or end") }
++                let old = p.clips[i]
+                 p.clips[i] = k
+             }
+             return ["clip": project.clips[i].id, "offset": project.clips[i].offset, "duration": project.clips[i].duration]
+@@ -2115,8 +2210,14 @@ public final class Editor: ObservableObject {
+                     var n = r; n.offset = old.offset
+                     try await mutate { p in
+                         p.clips[i] = n
+-                        self.shiftConnected(&p, clip: old.id, by: -d)
+-                        self.rippleAfter(&p, from: end, by: -d, except: old.id)
++                        // everything after the trim point moves with the picture (like Premiere's ripple edit): the
++                        // clips on V2+ and sound above this clip too, not only what comes after its end
++                        let from = old.offset
++                        if var ov = p.overlays {      // graphics connected to this clip that start before that point
++                            for k in ov.indices where ov[k].connectedTo == old.id && ov[k].offset < from - self.frame * 0.25 { ov[k].offset -= d }
++                            p.overlays = ov
++                        }
++                        self.rippleAfter(&p, from: from, by: -d, except: old.id)
+                     }
+                 case .move:
+                     // take the clip out, drop it where it lands (before the first clip whose middle is after the drop point), close all gaps
+@@ -2126,20 +2227,38 @@ public final class Editor: ObservableObject {
+                         var rest = p.clips.filter { $0.id != old.id }.sorted { $0.offset < $1.offset }
+                         let idx = rest.firstIndex { $0.offset + $0.duration / 2 > target } ?? rest.count
+                         rest.insert(old, at: idx)
+-                        var t = 0.0
++                        let was = p.clips
++                        var t = 0.0, moves: [String: Double] = [:]
+                         for k in rest.indices {
+                             let d = t - rest[k].offset
+-                            self.shiftConnected(&p, clip: rest[k].id, by: d)
++                            self.shiftConnected(&p, clip: rest[k].id, by: d); moves[rest[k].id] = d
+                             rest[k].offset = t; t += rest[k].duration
+                         }
+                         p.clips = rest
++                        self.carryConnected(&p, was: was, moves: moves)
+                     }
+                 }
+                 let r = project.clips.first { $0.id == old.id }!
+                 return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn, "magnetic": true]
+             }
++            if m == .move {
++                // magnetic off = Premiere: the clip goes exactly where you drop it, and covers (overwrites) what's there
++                let old = project.clips[i]
++                let r = isolated(.move, old, delta: delta, magnetRange: mr)
++                try await mutate { p in
++                    p.clips.removeAll { $0.id == old.id }
++                    let a = r.offset, b = r.offset + r.duration
++                    self.splitAt(&p, a); self.splitAt(&p, b)
++                    let gone = Set(p.clips.filter { $0.offset >= a - self.frame * 0.5 && $0.offset + $0.duration <= b + self.frame * 0.5 }.map(\.id))
++                    p.clips.removeAll { gone.contains($0.id) }
++                    p.overlays = p.overlays?.map { var o = $0; if let c = o.connectedTo, gone.contains(c) { o.connectedTo = nil }; return o }
++                    p.clips.append(r); p.clips.sort { $0.offset < $1.offset }
++                    self.shiftConnected(&p, clip: old.id, by: r.offset - old.offset)
++                }
++                return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn]
++            }
+             let r = try need(dragResult(m, clip: project.clips[i].id, delta: delta, magnetRange: mr), "clip")
+-            try await mutate { p in self.shiftConnected(&p, clip: r.id, by: r.offset - p.clips[i].offset); p.clips[i] = r }
++            try await mutate { p in let old = p.clips[i]; self.shiftConnected(&p, clip: r.id, by: r.offset - old.offset); p.clips[i] = r }
+             return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn]
+         case "import_fcpxml":
+             // path=<.fcpxmld or .fcpxml> out=<project.cutgenie.json to write>. Read-only on the Final Cut project.
+@@ -2623,6 +2742,11 @@ public final class Editor: ObservableObject {
+             guard let first = starts.min() else { throw RenderError.message("Select something to move.") }
+             d = max(d, -first)
+             guard abs(d) > 0.0001 else { return ["moved": 0] }
++            if !magnetic, v1.count == 1, ups.isEmpty, ovs.allSatisfy({ $0.connectedTo == v1[0].id }),
++               aus.allSatisfy({ $0.link == v1[0].id }), ids.subtracting(v1ids).allSatisfy({ id in aus.contains { $0.id == id } }) {
++                // one V1 clip with its own sound (magnetic off): Premiere's move, dropped over whatever is there
++                return try await run("drag_edit", ["clip": v1[0].id, "mode": "move", "delta": d, "magnetic": false])
++            }
+             func hit(_ a: Double, _ ad: Double, _ b: Double, _ bd: Double) -> Bool { a < b + bd - 0.001 && b < a + ad - 0.001 }
+             let ovIds = Set(ovs.map { $0.id }), auIds = Set(aus.map { $0.id })
+             for x in v1 where project.clips.contains(where: { !v1ids.contains($0.id) && hit(x.offset + d, x.duration, $0.offset, $0.duration) }) {
+diff --git a/tests/smoke.py b/tests/smoke.py
+index 0e0d1ac..7bcc9ff 100644
+--- a/tests/smoke.py
++++ b/tests/smoke.py
+@@ -22,6 +22,8 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
+   presets   a clip's look (size, shadow) saved as a preset comes back when applied, and the preset can be deleted
+   shapes    star and wipe masks: the star's tip shows and the gap between its points is hidden; a wipe keeps one side
+   v1move    dragging V1's name to V3: its clips go up, V2's come down to V1
++  modes     magnetic carries V2 clips with V1, off overwrites like Premiere
++  linktrim  trim, roll, slip and the blade on V1 keep its linked sound recording lined up
+   soundfx   A1 effects work on a separate recording on A1; two presets stack (bass +6 dB and a -1 dB limiter)
+   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
+   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
+@@ -234,6 +236,46 @@ try:
+     ctl("to_lane", "clip=c1", "lane=0", "at=2"); pj = ctl("get_project").get("project", {}); v1 = pj.get("clips", [])
+     back_ok = v1 and v1[0]["offset"] == 0 and (v1[0].get("audioSource") or {}).get("asset") == "b" and abs(v1[0]["audioSource"]["sourceIn"] - 0.5) < 1e-6
+     check("linkmove", bool(up_ok and back_ok), f"to V3: clip and sound at {up[0]['offset'] if up else '-'} / {ac[0]['offset'] if ac else '-'}, linked {bool(ac and ac[0].get('link'))}; back on V1 with its sound {bool(back_ok)}")
++    lt = os.path.join(WORK, "linktrim.cutgenie.json")
++    json.dump({"version": 1, "name": "linktrim", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}],
++               "clips": [dict(clip(1, "a", 0, 4, 0), audioDetached=True), dict(clip(2, "a", 1, 4, 4), audioDetached=True)],
++               "upperClips": [dict(clip(5, "a", 0, 1, 5), lane=1)],
++               "audioClips": [{"id": "w1", "asset": "b", "name": "v1", "lane": 1, "offset": 0, "sourceIn": 0.5, "duration": 4, "gainDb": 0, "link": "c1"},
++                              {"id": "w2", "asset": "b", "name": "v2", "lane": 1, "offset": 4, "sourceIn": 1.5, "duration": 4, "gainDb": 0, "link": "c2"}],
++               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(lt, "w"))
++    ctl("open", f"path={lt}"); ctl("drag_edit", "clip=c1", "mode=trim_end", "delta=-1", "magnetic=true")
++    ctl("drag_edit", "clip=c1", "mode=trim_start", "delta=0.5", "magnetic=true")
++    pj = ctl("get_project").get("project", {}); cs = {c["id"]: c for c in pj["clips"]}; ws = {w["id"]: w for w in pj["audioClips"]}
++    def same(c, w): return abs(c["offset"] - w["offset"]) < 1e-3 and abs(c["duration"] - w["duration"]) < 1e-3
++    ok = same(cs["c1"], ws["w1"]) and same(cs["c2"], ws["w2"]) and abs(ws["w1"]["sourceIn"] - 1.0) < 1e-3
++    up_at = pj["upperClips"][0]["offset"]; ok = ok and abs(up_at - 3.5) < 1e-3     # V2 clip above rippled with both trims
++    w2in = ws["w2"]["sourceIn"]
++    ctl("roll", f"at={cs['c1']['offset'] + cs['c1']['duration']}", "delta=0.5")
++    ctl("slip", "clip=c2", "delta=0.2")
++    pj = ctl("get_project").get("project", {}); cs = {c["id"]: c for c in pj["clips"]}; ws = {w["id"]: w for w in pj["audioClips"]}
++    ok = ok and same(cs["c1"], ws["w1"]) and same(cs["c2"], ws["w2"]) and abs(ws["w2"]["sourceIn"] - (w2in + 0.7)) < 1e-3
++    # blade a clip whose sound starts before it (edges not lined up): both halves of the sound stay cut
++    json.dump({"version": 1, "name": "linkcut", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "b", "path": b}],
++               "clips": [dict(clip(1, "a", 1, 4, 1), audioDetached=True)],
++               "audioClips": [{"id": "w1", "asset": "b", "name": "v1", "lane": 1, "offset": 0.5, "sourceIn": 0, "duration": 5, "gainDb": 0, "link": "c1"}],
++               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(lt, "w"))
++    ctl("open", f"path={lt}"); ctl("blade_selected", "at=3", "ids=c1")
++    # magnetic: a gap made on V1 closes (the clip that started at 1 moved to 0, its sound with it)
++    pj = ctl("get_project").get("project", {}); gap_ok = min(c["offset"] for c in pj["clips"]) < 1e-3
++    au = sorted(ctl("get_project").get("project", {}).get("audioClips", []), key=lambda w: w["offset"])
++    cut_ok = gap_ok and len(au) == 2 and abs(au[0]["offset"] + au[0]["duration"] - 2) < 1e-3 and abs(au[1]["offset"] - 2) < 1e-3
++    ok = ok and cut_ok
++    check("linktrim", ok, f"V1 c1 {cs['c1']['offset']:.2f}+{cs['c1']['duration']:.2f} sound {ws['w1']['offset']:.2f}+{ws['w1']['duration']:.2f} (in {ws['w1']['sourceIn']:.2f}); c2 {cs['c2']['offset']:.2f} sound {ws['w2']['offset']:.2f}")
++    # magnetic on (Final Cut): a V1 clip moved carries the V2 clip on it; off (Premiere): dropping over a clip overwrites it
++    mp = os.path.join(WORK, "modes.cutgenie.json")
++    json.dump({"version": 1, "name": "modes", "titles": [], "assets": [{"id": "a", "path": a}],
++               "clips": [clip(1, "a", 0, 4, 0), clip(2, "a", 1, 4, 4)], "upperClips": [dict(clip(5, "a", 0, 1, 5), lane=1)],
++               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(mp, "w"))
++    ctl("open", f"path={mp}"); ctl("drag_edit", "clip=c2", "mode=move", "delta=-4", "magnetic=true")
++    pj = ctl("get_project").get("project", {}); v2 = pj["upperClips"][0]["offset"]
++    ctl("undo"); ctl("drag_edit", "clip=c2", "mode=move", "delta=-2", "magnetic=false")
++    pj = ctl("get_project").get("project", {}); v1 = sorted((c["offset"], c["duration"]) for c in pj["clips"])
++    check("modes", abs(v2 - 1) < 1e-3 and v1 == [(0, 2), (2, 4)], f"V2 clip went with its V1 clip to {v2:.2f}; overwrite left {v1}")
+     kp = os.path.join(WORK, "tracks.cutgenie.json")
+     json.dump({"version": 1, "name": "tracks", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "h", "path": hlg}],
+                "clips": [clip(1, "a", 0, 3, 0)], "upperClips": [dict(clip(2, "h", 0, 2, 0), lane=1), dict(clip(3, "a", 0, 2, 0), lane=2)],

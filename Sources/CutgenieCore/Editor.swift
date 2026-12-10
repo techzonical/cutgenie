@@ -187,7 +187,13 @@ public final class Editor: ObservableObject {
     public func resetMeter() { let m = meter; m.update(peak: m.meterDb, rms: m.rmsDb, lufs: m.momentaryLUFS, hold: m.peakHoldDb, max: -90, over: false) }
     public func updateMeter() {
         let p = Double(AudioDebug.meter); AudioDebug.meter = 0
-        let e = AudioDebug.sumSq, k = AudioDebug.kSumSq, n = AudioDebug.count
+        // every sound track adds its energy; frames are counted by the main sound, or (when it has nothing to play, e.g. the
+        // camera sound was removed and A1 is a separate recording) by the busiest sound track
+        let lanes = built.map { Array($0.laneAudio.values) } ?? []
+        var n = AudioDebug.count
+        if n == 0 { n = lanes.map { $0.frameCount }.max() ?? 0 }
+        for l in lanes { l.frameCount = 0 }
+        let e = AudioDebug.sumSq, k = AudioDebug.kSumSq
         AudioDebug.sumSq = 0; AudioDebug.kSumSq = 0; AudioDebug.count = 0
         let m = meter
         let over = m.overload || AudioDebug.overs > 0; AudioDebug.overs = 0
@@ -736,11 +742,11 @@ public final class Editor: ObservableObject {
     }
     /// mask arguments of clip_mask / pip (px at the project's size) onto a clip's transform; with at= a keyframe
     func maskArgs(_ c: [String: Any], _ id: String) throws {
-        let names = [("x", "mask_x"), ("y", "mask_y"), ("w", "mask_w"), ("h", "mask_h"), ("radius", "radius"), ("feather", "feather")]
+        let names = [("x", "mask_x"), ("y", "mask_y"), ("w", "mask_w"), ("h", "mask_h"), ("radius", "radius"), ("feather", "feather"), ("rotation", "mask_rotation")]
         let kind = str(c, "kind") ?? str(c, "mask")
         let given = names.enumerated().compactMap { i, n -> (Int, Double)? in (num(c, n.1) ?? (c["cmd"] as? String == "clip_mask" ? num(c, n.0) : nil)).map { (i, $0) } }
         if kind == nil && given.isEmpty { return }
-        if let kind, !["rect", "circle", "none"].contains(kind) { throw RenderError.message("mask kind must be rect, circle or none") }
+        if let kind, !(["rect", "circle", "none"] + Renderer.pathMasks).contains(kind) { throw RenderError.message("mask kind must be rect, circle, diamond, triangle, hexagon, star, heart, wipe or none") }
         let s = project.settings, u = Double(s.height) / 100, aspect = Double(s.width) / Double(max(1, s.height))
         let at = num(c, "at"), ease = str(c, "ease")
         liveUpper([id]) { x in
@@ -751,7 +757,7 @@ public final class Editor: ObservableObject {
             let local = at ?? 0
             var v = x.value("mask", at: local)
             if v[2] < 0.0001 { v[2] = aspect * 100 }; if v[3] < 0.0001 { v[3] = 100 }
-            for (i, g) in given { v[i] = max(i >= 2 ? 0 : -1e6, g / u) }
+            for (i, g) in given { v[i] = i == 6 ? g : max(i >= 2 ? 0 : -1e6, g / u) }   // rotation is in degrees, the rest in px
             if let at {
                 var ks = x.keys ?? [:]; var k = ks["mask"] ?? []
                 if k.isEmpty, at > self.frame * 0.5 { k.append(Keyframe(t: 0, v: x.value("mask"))) }   // start from the fixed value
@@ -826,6 +832,12 @@ public final class Editor: ObservableObject {
     // effect presets (saved for all projects)
     public struct FXPreset: Codable { public var effects: [LayerEffect]?; public var crop: [Double]?; public var blend: String?; public var fadeIn: Double?; public var fadeOut: Double?
         public var buildIn: Build?; public var buildOut: Build?; public var mask: MaskSpec?; public var behaviours: [Behaviour]? }
+    // your own clip looks (Effects ▸ Presets ▸ Save): crop, drop shadow, mask, position, size, rotation, opacity and their
+    // keyframes, kept on this Mac (like saved titles) so every project can use them
+    public static var clipPresetNames: [String] { (UserDefaults.standard.dictionary(forKey: "clipPresets") ?? [:]).keys.sorted() }
+    static func clipPreset(_ name: String) -> ClipXf? {
+        ((UserDefaults.standard.dictionary(forKey: "clipPresets") ?? [:])[name] as? Data).flatMap { try? JSONDecoder().decode(ClipXf.self, from: $0) }
+    }
     public static var presetNames: [String] { (UserDefaults.standard.dictionary(forKey: "fxPresets") ?? [:]).keys.sorted() }
     public static func savePreset(_ name: String, from o: Overlay) {
         var d = UserDefaults.standard.dictionary(forKey: "fxPresets") ?? [:]
@@ -964,7 +976,8 @@ public final class Editor: ObservableObject {
     public func chain(for track: String) -> AudioChain { track == "A1" ? (project.audioChain ?? AudioChain()) : (project.trackAudio?[track] ?? AudioChain()) }
     /// puts a track's effects into the project and into the playing sound at once
     func storeChain(_ c: AudioChain, track: String) {
-        if track == "A1" { project.audioChain = c; built?.audioStore.set(c); return }
+        // A1's effects work on the camera sound AND on a separate recording placed on A1 (its own playback track)
+        if track == "A1" { project.audioChain = c; built?.audioStore.set(c); built?.laneAudio[1]?.set(c); return }
         var t = project.trackAudio ?? [:]; t[track] = c; project.trackAudio = t
         if let n = Int(track.dropFirst()) { built?.laneAudio[n]?.set(c) }
     }
@@ -1007,6 +1020,29 @@ public final class Editor: ObservableObject {
 
     // MARK: magnetic timeline helpers
     /// moves every graphic connected to `clip` by `d` seconds
+    /// magnetic timeline (Final Cut's connected clips): what sits above or below a V1 clip (V2+ clips, extra sound,
+    /// loose graphics, titles, markers) is attached to the V1 clip under its start and moves with it when that clip moves.
+    /// Linked sound follows its own picture elsewhere; graphics connected to a clip are moved by shiftConnected.
+    func carryConnected(_ p: inout Project, was: [Clip], moves: [String: Double]) {
+        func d(_ t: Double) -> Double {
+            guard let c = was.first(where: { t >= $0.offset - frame * 0.25 && t < $0.offset + $0.duration - frame * 0.25 }) else { return 0 }
+            return moves[c.id] ?? 0
+        }
+        if var up = p.upperClips {
+            for k in up.indices where synced(p, video: up[k].lane ?? 1) { up[k].offset = max(0, up[k].offset + d(up[k].offset)) }
+            p.upperClips = up
+        }
+        if var ac = p.audioClips {
+            for k in ac.indices where ac[k].link == nil && synced(p, audio: ac[k].lane) { ac[k].offset = max(0, ac[k].offset + d(ac[k].offset)) }
+            p.audioClips = ac
+        }
+        if var ov = p.overlays {
+            for k in ov.indices where ov[k].connectedTo == nil && synced(p, video: ov[k].lane) { ov[k].offset = max(0, ov[k].offset + d(ov[k].offset)) }
+            p.overlays = ov
+        }
+        for k in p.titles.indices { p.titles[k].at = max(0, p.titles[k].at + d(p.titles[k].at)) }
+        if var mk = p.markers { for k in mk.indices where mk[k].clip == nil { mk[k].time += d(mk[k].time) }; p.markers = mk }
+    }
     func shiftConnected(_ p: inout Project, clip: String, by d: Double) {
         if d != 0, var mk = p.markers { for k in mk.indices where mk[k].clip == clip { mk[k].time += d }; p.markers = mk }
         guard d != 0, var ov = p.overlays else { return }
@@ -1185,12 +1221,23 @@ public final class Editor: ObservableObject {
     /// everything an edge can snap to (Final Cut snapping): start of the timeline, playhead, markers, and the edges of
     /// every clip, layer and sound clip on every track, except the items being dragged (and sound linked to them)
     public func snapPoints(excluding ex: Set<String>) -> [Double] {
-        var m: [Double] = [0, playhead]
+        var m: [Double] = [0, playhead, project.totalDuration]
         m += (project.markers ?? []).map { $0.time }
+        for t in project.titles where !ex.contains(t.id) { m += [t.at, t.at + t.duration] }
         for c in project.clips + (project.upperClips ?? []) where !ex.contains(c.id) { m += [c.offset, c.offset + c.duration] }
         for o in project.overlays ?? [] where !ex.contains(o.id) { m += [o.offset, o.offset + o.duration] }
         for a in project.audioClips ?? [] where !ex.contains(a.id) && !(a.link.map { ex.contains($0) } ?? false) { m += [a.offset, a.offset + a.duration] }
         return m
+    }
+    /// magnetic move preview: where every other V1 clip goes if the clip is dropped here (they close up around its new slot)
+    public func magneticShuffle(_ id: String, delta: Double) -> [String: Double] {
+        guard let old = project.clips.first(where: { $0.id == id }) else { return [:] }
+        var rest = project.clips.filter { $0.id != old.id }.sorted { $0.offset < $1.offset }
+        let idx = rest.firstIndex { $0.offset + $0.duration / 2 > old.offset + delta } ?? rest.count
+        rest.insert(old, at: idx)
+        var t = 0.0, out: [String: Double] = [:]
+        for c in rest { if c.id != id { out[c.id] = t }; t += c.duration }
+        return out
     }
     public func magneticDropTime(_ id: String, delta: Double) -> Double {
         guard let old = project.clips.first(where: { $0.id == id }) else { return 0 }
@@ -1198,6 +1245,10 @@ public final class Editor: ObservableObject {
         let rest = project.clips.filter { $0.id != old.id }.sorted { $0.offset < $1.offset }
         let idx = rest.firstIndex { $0.offset + $0.duration / 2 > target } ?? rest.count
         return rest.prefix(idx).reduce(0) { $0 + $1.duration }
+    }
+    /// magnetic off: where a moved V1 clip lands (exactly where dropped, over whatever is there)
+    public func freeMove(_ id: String, delta: Double, magnetRange: Double) -> Clip? {
+        project.clips.first(where: { $0.id == id }).map { isolated(.move, $0, delta: delta, magnetRange: magnetRange) }
     }
     func isolated(_ m: DragMode, _ c: Clip, delta: Double, magnetRange: Double) -> Clip {
         let magnets = snapPoints(excluding: [c.id])
@@ -1215,6 +1266,31 @@ public final class Editor: ObservableObject {
     // Cut the clip that spans time t into two (no-op if t is already on a cut).
     /// Linked sound always stays with its picture, whatever the edit (any track): it keeps the same place relative to the clip's
     /// media, its own sound keeps the clip's exact length if it had it, and it goes when its picture is deleted.
+    /// where a linked sound recording goes when its picture changes (trim, roll, slip, slide, move...): an edge that lined up
+    /// with the picture's edge keeps lining up (taking the same trim); the rest keeps its place against the picture's media
+    public static func followPicture(_ cur: AudioClip, was a0: AudioClip, picture v0: Clip, now v: Clip) -> AudioClip {
+        var a = cur
+        let tol = 0.002
+        let vIn = v.audioSource?.sourceIn ?? v.sourceIn, v0In = v0.audioSource?.sourceIn ?? v0.sourceIn
+        // picture unchanged: the sound itself was edited (e.g. ⌥-click trim on it alone), leave it as it is
+        if v.offset == v0.offset && v.duration == v0.duration && vIn == v0In { return cur }
+        let startTied = abs(a0.offset - v0.offset) < tol, endTied = abs((a0.offset + a0.duration) - (v0.offset + v0.duration)) < tol
+        // an edge that didn't line up keeps its place against the picture's media, from the sound as it is now
+        // (a cut in this same edit, e.g. the blade, has already shortened it)
+        let anchor = (a0.offset - a0.sourceIn) - (v0.offset - v0In)
+        let toTime = { (src: Double) in anchor + v.offset - vIn + src }
+        let end = endTied ? v.offset + v.duration : toTime(cur.sourceIn + cur.duration)
+        if startTied {
+            a.offset = v.offset; a.sourceIn = max(0, a0.sourceIn + (vIn - v0In))
+        } else {
+            a.sourceIn = cur.sourceIn; a.offset = max(0, toTime(cur.sourceIn))
+        }
+        a.duration = max(0.01, end - a.offset)
+        let ds = a.sourceIn - a0.sourceIn
+        if abs(ds) > 0.0001 { a.keys = a0.keys?.map { VolKey(t: $0.t - ds, db: $0.db) } }
+        return a
+    }
+
     func reconcileLinks(_ p: inout Project, before: Project) {
         guard var ac = p.audioClips, ac.contains(where: { $0.link != nil }) else { return }
         let vNow = Dictionary((p.clips + (p.upperClips ?? [])).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -1234,9 +1310,7 @@ public final class Editor: ObservableObject {
                 ac[k].offset = v.offset; ac[k].sourceIn = vIn; ac[k].duration = v.duration
                 if abs(ds) > 0.0001 { ac[k].keys = ac[k].keys?.map { VolKey(t: $0.t - ds, db: $0.db) } }
             } else {
-                // other sound (or trimmed differently): keeps its place against the picture's media
-                let anchor = (a0.offset - a0.sourceIn) - (v0.offset - v0In)
-                ac[k].offset = max(0, anchor + v.offset - vIn + ac[k].sourceIn)
+                ac[k] = Editor.followPicture(ac[k], was: a0, picture: v0, now: v)
             }
         }
         if !gone.isEmpty { ac.removeAll { gone.contains($0.id) } }
@@ -1376,6 +1450,43 @@ public final class Editor: ObservableObject {
         align(&p.clips, old: before.clips)
         if var u = p.upperClips { align(&u, old: before.upperClips ?? []); p.upperClips = u }
     }
+    /// "V3" -> (video, lane 2); "A3" -> (audio, lane 3)
+    func trackRef(_ t: String) throws -> (Bool, Int) {
+        let u = t.uppercased(); guard let n = Int(u.dropFirst()), n >= 1, u.first == "V" || u.first == "A" else { throw RenderError.message("track names look like V2 or A3") }
+        return u.first == "V" ? (true, n - 1) : (false, n)
+    }
+    func trackName(_ video: Bool, _ lane: Int) -> String { video ? "V\(lane + 1)" : "A\(lane)" }
+    /// highest track in use or shown: video lanes from 1 (V2), sound lanes from 1 (A1)
+    func maxLane(_ p: Project, video: Bool) -> Int {
+        video ? max(p.gfxLanes ?? 0, (p.upperClips ?? []).map { $0.lane ?? 1 }.max() ?? 0, (p.overlays ?? []).map { $0.lane }.max() ?? 0)
+              : max(1 + (p.audioLanes ?? 0), (p.audioClips ?? []).map { $0.lane }.max() ?? 1)
+    }
+    /// renumbers tracks: everything on lane k goes to map[k] (clips, graphics, sound, and the settings kept by track name)
+    func remapTracks(_ p: inout Project, video: Bool, _ map: [Int: Int], drop: Int? = nil) {
+        func name(_ l: Int) -> String { trackName(video, l) }
+        var names: [String: String] = [:]
+        for (a, b) in map { names[name(a)] = name(b); if video { names[name(a) + " SOUND"] = name(b) + " SOUND" } }
+        let dropped = drop.map { video ? [name($0), name($0) + " SOUND"] : [name($0)] } ?? []
+        func rn(_ x: String) -> String { names[x] ?? x }
+        if video, map[0] != nil {
+            // V1 takes part: lane 0 = the main storyline (project.clips)
+            var main: [Clip] = [], upper: [Clip] = []
+            for var c in p.clips { let m = map[0]!; if m == 0 { main.append(c) } else { c.lane = m; upper.append(c) } }
+            for var c in p.upperClips ?? [] {
+                let l = c.lane ?? 1, m = map[l] ?? l
+                if m == 0 { c.lane = nil; main.append(c) } else { c.lane = m; upper.append(c) }
+            }
+            p.clips = main.sorted { $0.offset < $1.offset }; p.upperClips = upper.isEmpty ? nil : upper
+            if var o = p.overlays { for k in o.indices where o[k].lane >= 1 { if let m = map[o[k].lane] { o[k].lane = m } }; p.overlays = o }
+        } else if video {
+            if var u = p.upperClips { for k in u.indices { if let m = map[u[k].lane ?? 1] { u[k].lane = m } }; p.upperClips = u }
+            if var o = p.overlays { for k in o.indices where o[k].lane >= 1 { if let m = map[o[k].lane] { o[k].lane = m } }; p.overlays = o }
+        } else if var a = p.audioClips { for k in a.indices { if let m = map[a[k].lane] { a[k].lane = m } }; p.audioClips = a }
+        if let h = p.hiddenTracks { p.hiddenTracks = h.filter { !dropped.contains($0) }.map(rn) }
+        if let u = p.unsynced { p.unsynced = u.filter { !dropped.contains($0) }.map(rn) }
+        if let th = p.trackHeights { var n: [String: Double] = [:]; for (k, v) in th where !dropped.contains(k) { n[rn(k)] = v }; p.trackHeights = n }
+        if !video, let ta = p.trackAudio { var n: [String: AudioChain] = [:]; for (k, v) in ta where !dropped.contains(k) { n[rn(k)] = v }; p.trackAudio = n }
+    }
     /// gaps shorter than one frame between two video clips on one track: (track, time of the gap) - V1 = 0, V2 = 1...
     public func tinyGaps() -> [(lane: Int, at: Double)] {
         let f = 1 / exactFPS
@@ -1411,11 +1522,45 @@ public final class Editor: ObservableObject {
         close(&p.clips)
         if var u = p.upperClips { close(&u); p.upperClips = u }
     }
+    /// magnetic timeline: V1 has no gaps, whatever made them (delete, move, trim, drop...); everything after a gap moves
+    /// up with it (V2+, sound, titles, markers), like Final Cut's primary storyline. Switch magnetic off to leave gaps.
+    public var keepGaps = false
+    func closeGaps(_ p: inout Project, before: Project) {
+        let ids = p.clips.sorted { $0.offset < $1.offset }.map(\.id)
+        let was = Dictionary(before.clips.map { ($0.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        var t = 0.0
+        for id in ids {
+            guard let k = p.clips.firstIndex(where: { $0.id == id }) else { continue }
+            let c = p.clips[k], gap = c.offset - t
+            guard gap > frame * 0.5 else { t = c.offset + c.duration; continue }
+            if let w = was[id], abs(w - c.offset) > 0.0001 {
+                // this clip was itself moved by the edit (e.g. dragged with its sound): it snaps back into place on its
+                // own; nothing else on the timeline moves (its linked sound follows it, its graphics come with it)
+                p.clips[k].offset -= gap; shiftConnected(&p, clip: id, by: -gap)
+                if var ac = p.audioClips {
+                    for j in ac.indices where ac[j].link == id { ac[j].offset = max(0, ac[j].offset - gap) }
+                    p.audioClips = ac
+                }
+            } else {
+                rippleAfter(&p, from: c.offset, by: -gap, except: nil)
+            }
+            t = (p.clips.first(where: { $0.id == id }).map { $0.offset + $0.duration }) ?? t
+        }
+        // a sound that started before its picture can't go before 0:00: its start is trimmed there, staying in sync
+        if var ac = p.audioClips {
+            for k in ac.indices where ac[k].offset < 0 {
+                let d = -ac[k].offset; ac[k].offset = 0; ac[k].sourceIn += d; ac[k].duration = max(frame, ac[k].duration - d)
+                ac[k].keys = ac[k].keys?.map { VolKey(t: $0.t - d, db: $0.db) }
+            }
+            p.audioClips = ac
+        }
+    }
     func mutate(_ f: (inout Project) throws -> Void) async throws {
         let before = project
         var p = project
         let m0 = CACurrentMediaTime()
         try f(&p)
+        if magnetic && !keepGaps { closeGaps(&p, before: before) }
         let m1 = CACurrentMediaTime()
         if !noReconcile { reconcileLinks(&p, before: before) }
         frameAlign(&p, before: before)
@@ -1830,18 +1975,29 @@ public final class Editor: ObservableObject {
             return ["saved": name]
         case "apply_audio_preset":
             // name= [tracks=A1,A2] (default: the track shown in the Audio panel)
+            // [mode=add]: stack it on the track's own effects instead of replacing them (built-in presets are made for this)
             let name = try need(str(c, "name"), "name")
-            var ch = try JSONDecoder().decode(AudioChain.self, from: Data(contentsOf: Editor.audioPresetsDir.appendingPathComponent(name + ".json")))
+            let file = Editor.audioPresetsDir.appendingPathComponent(name + ".json")
+            guard let preset = FileManager.default.fileExists(atPath: file.path) ? try JSONDecoder().decode(AudioChain.self, from: Data(contentsOf: file)) : AudioPresets.named(name)
+            else { throw RenderError.message("No preset called \(name)") }
+            let add = str(c, "mode") == "add", off = str(c, "mode") == "remove"     // remove: take a stacked preset back off
             let tracks = (str(c, "tracks") ?? audioTrack).split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
             let before = project
             for t in tracks {
+                var ch = off ? AudioPresets.remove(chain(for: t), preset) : add ? AudioPresets.stack(chain(for: t), preset) : preset
                 if t == "A1" { ch.targetLUFS = audioChain.targetLUFS }
                 storeChain(ch, track: t)
             }
             if before != project { undoStack.append(before); redoStack = [] }
             return ["tracks": tracks]
         case "list_audio_presets":
-            return ["presets": Editor.savedAudioPresets()]
+            return ["presets": Editor.savedAudioPresets(), "built_in": AudioPresets.names]
+        case "clear_audio_effects":
+            // [tracks=] : every effect off on the track (EQ flat, no gate, compressor or limiter, output 0 dB)
+            let before = project
+            for t in (str(c, "tracks") ?? audioTrack).split(separator: ",").map(String.init) { var ch = AudioChain(); if t == "A1" { ch.targetLUFS = nil }; storeChain(ch, track: t) }
+            if before != project { undoStack.append(before); redoStack = [] }
+            return [:]
         case "delete_audio_preset":
             let name = try need(str(c, "name"), "name")
             try FileManager.default.trashItem(at: Editor.audioPresetsDir.appendingPathComponent(name + ".json"), resultingItemURL: nil)
@@ -2002,6 +2158,7 @@ public final class Editor: ObservableObject {
                 } else if edge == "end" {
                     k.duration = to - k.offset
                 } else { throw RenderError.message("edge must be start or end") }
+                let old = p.clips[i]
                 p.clips[i] = k
             }
             return ["clip": project.clips[i].id, "offset": project.clips[i].offset, "duration": project.clips[i].duration]
@@ -2053,8 +2210,14 @@ public final class Editor: ObservableObject {
                     var n = r; n.offset = old.offset
                     try await mutate { p in
                         p.clips[i] = n
-                        self.shiftConnected(&p, clip: old.id, by: -d)
-                        self.rippleAfter(&p, from: end, by: -d, except: old.id)
+                        // everything after the trim point moves with the picture (like Premiere's ripple edit): the
+                        // clips on V2+ and sound above this clip too, not only what comes after its end
+                        let from = old.offset
+                        if var ov = p.overlays {      // graphics connected to this clip that start before that point
+                            for k in ov.indices where ov[k].connectedTo == old.id && ov[k].offset < from - self.frame * 0.25 { ov[k].offset -= d }
+                            p.overlays = ov
+                        }
+                        self.rippleAfter(&p, from: from, by: -d, except: old.id)
                     }
                 case .move:
                     // take the clip out, drop it where it lands (before the first clip whose middle is after the drop point), close all gaps
@@ -2064,20 +2227,38 @@ public final class Editor: ObservableObject {
                         var rest = p.clips.filter { $0.id != old.id }.sorted { $0.offset < $1.offset }
                         let idx = rest.firstIndex { $0.offset + $0.duration / 2 > target } ?? rest.count
                         rest.insert(old, at: idx)
-                        var t = 0.0
+                        let was = p.clips
+                        var t = 0.0, moves: [String: Double] = [:]
                         for k in rest.indices {
                             let d = t - rest[k].offset
-                            self.shiftConnected(&p, clip: rest[k].id, by: d)
+                            self.shiftConnected(&p, clip: rest[k].id, by: d); moves[rest[k].id] = d
                             rest[k].offset = t; t += rest[k].duration
                         }
                         p.clips = rest
+                        self.carryConnected(&p, was: was, moves: moves)
                     }
                 }
                 let r = project.clips.first { $0.id == old.id }!
                 return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn, "magnetic": true]
             }
+            if m == .move {
+                // magnetic off = Premiere: the clip goes exactly where you drop it, and covers (overwrites) what's there
+                let old = project.clips[i]
+                let r = isolated(.move, old, delta: delta, magnetRange: mr)
+                try await mutate { p in
+                    p.clips.removeAll { $0.id == old.id }
+                    let a = r.offset, b = r.offset + r.duration
+                    self.splitAt(&p, a); self.splitAt(&p, b)
+                    let gone = Set(p.clips.filter { $0.offset >= a - self.frame * 0.5 && $0.offset + $0.duration <= b + self.frame * 0.5 }.map(\.id))
+                    p.clips.removeAll { gone.contains($0.id) }
+                    p.overlays = p.overlays?.map { var o = $0; if let c = o.connectedTo, gone.contains(c) { o.connectedTo = nil }; return o }
+                    p.clips.append(r); p.clips.sort { $0.offset < $1.offset }
+                    self.shiftConnected(&p, clip: old.id, by: r.offset - old.offset)
+                }
+                return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn]
+            }
             let r = try need(dragResult(m, clip: project.clips[i].id, delta: delta, magnetRange: mr), "clip")
-            try await mutate { p in self.shiftConnected(&p, clip: r.id, by: r.offset - p.clips[i].offset); p.clips[i] = r }
+            try await mutate { p in let old = p.clips[i]; self.shiftConnected(&p, clip: r.id, by: r.offset - old.offset); p.clips[i] = r }
             return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn]
         case "import_fcpxml":
             // path=<.fcpxmld or .fcpxml> out=<project.cutgenie.json to write>. Read-only on the Final Cut project.
@@ -2235,7 +2416,7 @@ public final class Editor: ObservableObject {
                 last = r.lufs
                 if abs(r.lufs - target) < 0.2 { break }
                 var ch = chain(for: "A1"); ch.outputGainDb += target - r.lufs; ch.targetLUFS = target
-                project.audioChain = ch; b.audioStore.set(ch)
+                project.audioChain = ch; b.audioStore.set(ch); b.laneAudio[1]?.set(ch)
             }
             let r = try await Blocking.run { try Loudness.measure(b, from: c["from"] as? Double, to: c["to"] as? Double) }
             lastLoudness = LoudnessResult(lufs: r.lufs, peakDb: r.peakDb)
@@ -2310,7 +2491,11 @@ public final class Editor: ObservableObject {
             return try await run("drag_edit", ["clip": id, "mode": "move", "delta": n * frame, "magnetic": false])
         case "select_items":
             // ids=a,b,c (clip or graphic ids)  [add=true]   or  all=true
-            if flag(c, "all") { selection = Set(project.clips.map { $0.id } + (project.overlays ?? []).map { $0.id }) }
+            if flag(c, "all") {
+                // everything on every track that isn't locked: V1, V2+, graphics and sound clips
+                selection = Set((project.clips + (project.upperClips ?? [])).map { $0.id } + (project.overlays ?? []).map { $0.id }
+                                + (project.audioClips ?? []).map { $0.id }).filter { lockedTrack(of: $0) == nil }
+            }
             else {
                 let ids = (str(c, "ids") ?? "").split(separator: ",").map(String.init)
                 selection = flag(c, "add") ? selection.union(ids) : Set(ids)
@@ -2557,6 +2742,11 @@ public final class Editor: ObservableObject {
             guard let first = starts.min() else { throw RenderError.message("Select something to move.") }
             d = max(d, -first)
             guard abs(d) > 0.0001 else { return ["moved": 0] }
+            if !magnetic, v1.count == 1, ups.isEmpty, ovs.allSatisfy({ $0.connectedTo == v1[0].id }),
+               aus.allSatisfy({ $0.link == v1[0].id }), ids.subtracting(v1ids).allSatisfy({ id in aus.contains { $0.id == id } }) {
+                // one V1 clip with its own sound (magnetic off): Premiere's move, dropped over whatever is there
+                return try await run("drag_edit", ["clip": v1[0].id, "mode": "move", "delta": d, "magnetic": false])
+            }
             func hit(_ a: Double, _ ad: Double, _ b: Double, _ bd: Double) -> Bool { a < b + bd - 0.001 && b < a + ad - 0.001 }
             let ovIds = Set(ovs.map { $0.id }), auIds = Set(aus.map { $0.id })
             for x in v1 where project.clips.contains(where: { !v1ids.contains($0.id) && hit(x.offset + d, x.duration, $0.offset, $0.duration) }) {
@@ -2834,20 +3024,38 @@ public final class Editor: ObservableObject {
                     }
                     p.upperClips = (p.upperClips ?? []) + [x]
                     p.gfxLanes = max(p.gfxLanes ?? 0, lane)
+                    self.followLinked(&p, id, offsetBy: at - old.offset)     // a recording already linked to it comes along
                     // its graphics stay attached to it; markers on it stay where they are in time
                     if var mk = p.markers { for k in mk.indices where mk[k].clip == id { mk[k].clip = nil }; p.markers = mk }
                 }
             } else if let i = ups.firstIndex(where: { $0.id == id }) {
                 var x = ups[i]
                 if lane == 0 {
-                    x.lane = nil; x.offset = at
+                    // magnetic V1: after the last clip (or on an empty V1) the clip joins the end of the storyline, no gap and
+                    // nothing else moves; dropped inside the storyline it goes in at the nearest cut and later items make room
+                    let v1 = project.clips.sorted { $0.offset < $1.offset }
+                    let end = v1.last.map { $0.offset + $0.duration } ?? 0
+                    let place: Double
+                    if magnetic {
+                        if at >= end - 0.0001 { place = end }
+                        else { place = v1.first { $0.offset + $0.duration / 2 > at }?.offset ?? end }
+                    } else { place = at }
+                    let insert = place < end - 0.0001
+                    let d = place - x.offset
+                    x.lane = nil; x.offset = place
+                    // its sound comes with it: a separate recording linked to it (a WAV) becomes its sound, else its own sound
                     let linked = (project.audioClips ?? []).filter { $0.link == id }
-                    if !linked.isEmpty { x.audioDetached = nil }      // its own sound joins it again under V1
+                    if let w = linked.first(where: { $0.asset != x.asset }) ?? linked.first {
+                        x.audioDetached = nil
+                        let srcIn = max(0, w.sourceIn + (ups[i].offset - w.offset))
+                        x.audioSource = w.asset == x.asset && abs(srcIn - x.sourceIn) < 0.0005 ? nil : AudioSource(asset: w.asset, sourceIn: srcIn)
+                        x.audio.gainDb = w.gainDb
+                    }
                     try await mutate { p in
                         p.upperClips?.remove(at: i)
                         p.audioClips?.removeAll { $0.link == id }
-                        self.splitAt(&p, at)
-                        self.rippleAfter(&p, from: at, by: x.duration, except: nil)
+                        if insert { self.rippleAfter(&p, from: place, by: x.duration, except: nil) }
+                        self.shiftConnected(&p, clip: id, by: d)
                         p.clips.append(x); p.clips.sort { $0.offset < $1.offset }
                     }
                 } else {
@@ -2976,7 +3184,7 @@ public final class Editor: ObservableObject {
                 if let v = self.num(c, "rotation") { x.rotation = v }
                 if let v = self.num(c, "opacity") { x.opacity = v }
                 if let cr = self.str(c, "crop") { let v = cr.split(separator: ",").compactMap { Double($0) }; if v.count == 4 { x.crop = v } }
-                if let sh = self.str(c, "shadow") { let v = sh.split(separator: ",").compactMap { Double($0) }; if v.count == 3 { x.shadow = v } }
+                if let sh = self.str(c, "shadow") { let v = sh.split(separator: ",").compactMap { Double($0) }; if v.count == 3 || v.count == 4 { x.shadow = v } }   // opacity,softness,distance[,angle]
             }
             commitLive()
             return ["clip": id]
@@ -3056,9 +3264,78 @@ public final class Editor: ObservableObject {
                 p.unsynced = u.isEmpty ? nil : u.sorted()
             }
             return ["track": tr, "on": on]
+        case "save_clip_preset":
+            // clip=<id on V2+> name=<preset name> : keeps the clip's whole look under that name (replaces one of the same name)
+            let id = try need(str(c, "clip"), "clip"), nm = try need(str(c, "name"), "name").trimmingCharacters(in: .whitespaces)
+            guard !nm.isEmpty else { throw RenderError.message("Give the preset a name") }
+            guard let x = (project.upperClips ?? []).first(where: { $0.id == id })?.xf ?? (project.clips.first { $0.id == id }?.xf) else { throw RenderError.message("That clip has no crop, shadow, mask or position to save yet") }
+            var d = UserDefaults.standard.dictionary(forKey: "clipPresets") ?? [:]
+            d[nm] = try JSONEncoder().encode(x); UserDefaults.standard.set(d, forKey: "clipPresets")
+            return ["saved": nm, "presets": Editor.clipPresetNames]
+        case "apply_clip_preset":
+            // name= [ids= default: selection] : gives those clips (V2+) the saved look
+            let nm = try need(str(c, "name"), "name")
+            guard let x = Editor.clipPreset(nm) else { throw RenderError.message("No preset called \(nm)") }
+            let ids = (str(c, "ids").map { $0.split(separator: ",").map(String.init) } ?? Array(selection.isEmpty ? Set([selectedClip].compactMap { $0 }) : selection))
+                .filter { id in (project.upperClips ?? []).contains { $0.id == id } }
+            guard !ids.isEmpty else { throw RenderError.message("Select a clip on V2 or above to apply \(nm) to") }
+            try refuseIfLocked(ids)
+            liveUpper(ids) { $0 = x }
+            commitLive()
+            return ["applied": nm, "clips": ids]
+        case "delete_clip_preset":
+            let nm = try need(str(c, "name"), "name")
+            var d = UserDefaults.standard.dictionary(forKey: "clipPresets") ?? [:]; d[nm] = nil; UserDefaults.standard.set(d, forKey: "clipPresets")
+            return ["presets": Editor.clipPresetNames]
+        case "clip_presets":
+            return ["presets": Editor.clipPresetNames]
+        case "move_track":
+            // track=V3 to=V2 (video V2 and up) or track=A3 to=A2 (audio A2 and up): the track and everything on it
+            // (clips, graphics, sound, height, hide / lock, track effects) takes that place; the tracks between shift over
+            let (v, from) = try trackRef(try need(str(c, "track"), "track")), (v2, to) = try trackRef(try need(str(c, "to"), "to"))
+            guard v == v2 else { throw RenderError.message("A video track can only move among video tracks, a sound track among sound tracks") }
+            // V1 can move too (like Premiere): its clips go up to that track, and the clips of the track that comes down
+            // to V1 become the main storyline. Graphics can't be on V1, so that track must hold only video clips.
+            let lo = v ? 0 : 2, hi = maxLane(project, video: v)
+            guard from >= lo, to >= lo, from <= hi, to <= hi else { throw RenderError.message(v ? "That video track doesn't exist" : "A1 is the main sound and stays first; A2 and up can move") }
+            guard from != to else { return ["track": str(c, "track")!] }
+            if v && (from == 0 || to == 0) {
+                let down = from == 0 ? 1 : from        // the lane whose clips become V1
+                if (project.overlays ?? []).contains(where: { $0.lane == down }) {
+                    throw RenderError.message("\(trackName(true, down)) has titles or graphics, which can't go on V1 - move them to another track first")
+                }
+            }
+            var order = Array(lo...hi); order.remove(at: from - lo); order.insert(from, at: to - lo)
+            var map: [Int: Int] = [:]; for (k, l) in order.enumerated() { map[l] = lo + k }
+            try await mutate { p in self.remapTracks(&p, video: v, map) }
+            return ["track": trackName(v, to)]
+        case "delete_track":
+            // track=V3 | A3 : removes an EMPTY track; the tracks above it move down one
+            let (v, n) = try trackRef(try need(str(c, "track"), "track"))
+            guard n >= (v ? 1 : 2) else { throw RenderError.message(v ? "V1 can't be removed" : "A1 can't be removed") }
+            let used = v ? ((project.upperClips ?? []).contains { ($0.lane ?? 1) == n } || (project.overlays ?? []).contains { $0.lane == n })
+                         : (project.audioClips ?? []).contains { $0.lane == n }
+            if used { throw RenderError.message("\(trackName(v, n)) isn't empty - move or delete what's on it first") }
+            let hi = maxLane(project, video: v)
+            var map: [Int: Int] = [:]; if n < hi { for l in (n + 1)...hi { map[l] = l - 1 } }
+            try await mutate { p in
+                self.remapTracks(&p, video: v, map, drop: n)
+                if v { p.gfxLanes = max(0, hi - 1) } else { p.audioLanes = max(0, hi - 2) }
+            }
+            return ["deleted": trackName(v, n)]
         case "add_track":
-            // kind=audio|graphics : show one more empty track
+            // kind=audio|graphics : show one more empty track. above=V2 (or A2): put the new track there; the others move up
             let k = str(c, "kind") ?? "audio"
+            if let a = str(c, "above") {
+                let (v, n) = try trackRef(a)
+                let lo = v ? 1 : 2, pos = max(lo, v ? n + 1 : n + 1), hi = maxLane(project, video: v)
+                var map: [Int: Int] = [:]; if pos <= hi { for l in pos...hi { map[l] = l + 1 } }
+                try await mutate { p in
+                    self.remapTracks(&p, video: v, map)
+                    if v { p.gfxLanes = hi + 1 } else { p.audioLanes = hi }
+                }
+                return ["track": trackName(v, pos)]
+            }
             try await mutate { p in
                 if k == "audio" { p.audioLanes = max(p.audioLanes ?? 0, Set((p.audioClips ?? []).map { $0.lane }).max().map { $0 - 1 } ?? 0) + 1 }
                 else { p.gfxLanes = max(p.gfxLanes ?? 0, (p.overlays ?? []).map { $0.lane }.max() ?? 0) + 1 }

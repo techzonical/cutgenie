@@ -578,11 +578,14 @@ struct ExportPill: View {
         } else if let u = editor.lastExport, !hideDone {
             HStack(spacing: 5) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 11))
-                Button("Exported · Show") { NSWorkspace.shared.activateFileViewerSelecting([u]) }.buttonStyle(.borderless).font(.system(size: 10))
+                // one line, one word: click it to show the file in Finder
+                Button("Exported") { NSWorkspace.shared.activateFileViewerSelecting([u]) }.buttonStyle(.borderless)
+                    .font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize()
                 Button { hideDone = true } label: { Image(systemName: "xmark").font(.system(size: 8)) }.buttonStyle(.borderless)
             }
-            .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(Color.green.opacity(0.12)))
-            .help(u.path)
+            .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Color.green.opacity(0.12)))
+            .fixedSize()
+            .help("Show in Finder: \(u.path)")
         }
     }
 }
