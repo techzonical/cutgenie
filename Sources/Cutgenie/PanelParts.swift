@@ -151,15 +151,15 @@ struct Tile: View {
     var body: some View {
         Button(action: action) {
             if picture != nil || icon == nil {
-                ZStack(alignment: .bottomLeading) {
-                    if let p = picture { Image(decorative: p, scale: 1).resizable().aspectRatio(contentMode: .fill) } else { Color.white.opacity(0.06) }
-                    Text(title).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white).lineLimit(1)
-                        .padding(.horizontal, 4).padding(.vertical, 2)
-                        .background(LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                // picture on top, its name under it (on the picture the name was pushed out of view)
+                VStack(spacing: 3) {
+                    Group {
+                        if let p = picture { Image(decorative: p, scale: 1).resizable().aspectRatio(contentMode: .fill) } else { Color.white.opacity(0.06) }
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 38).clipped().clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? Brand.accent : Color.white.opacity(0.1), lineWidth: on ? 1.5 : 0.5))
+                    Text(title).font(.system(size: 10)).foregroundStyle(on ? Brand.accent : Color.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
-                .frame(height: 38).clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? Brand.accent : Color.white.opacity(0.1), lineWidth: on ? 1.5 : 0.5))
             } else {
                 HStack(spacing: 6) {
                     Image(systemName: icon!).font(.system(size: 12)).frame(width: 16)
