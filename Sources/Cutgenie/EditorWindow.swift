@@ -893,7 +893,7 @@ struct TimelineCanvas: View {
                     a.offset = max(0, raw.offset + up.offset - v0.offset)
                     if up.sourceIn != v0.sourceIn || up.duration != v0.duration { a.sourceIn = raw.sourceIn + (up.sourceIn - v0.sourceIn) / max(v0.sp, 0.01); a.duration = up.duration }
                 }
-                if let l = raw.link, let pv = ed.preview, pv.id == l, let v0 = ed.project.clips.first(where: { $0.id == l }) {
+                if audioPreview?.id != raw.id, let l = raw.link, let pv = ed.preview, pv.id == l, let v0 = ed.project.clips.first(where: { $0.id == l }) {
                     // its V1 picture is being trimmed or moved: the sound follows on screen, the way it will after the edit
                     a = Editor.followPicture(a, was: raw, picture: v0, now: pv)
                 }
@@ -1751,7 +1751,9 @@ struct TimelineCanvas: View {
             editor.overlayPreview = o
         case "aud":
             guard let m = s.mode, var a = editor.project.audioClips?.first(where: { $0.id == s.id }) else { return }
-            func snap(_ t: Double) -> Double { snapEdge(t, [a.id]) }
+            let a0 = a, pic = a.link.flatMap { l in editor.project.clips.first(where: { $0.id == l }) }
+            // don't snap to its own linked picture's edges (it would stick there): it moves with them
+            func snap(_ t: Double) -> Double { snapEdge(t, Set([a.id] + (a.link.map { [$0] } ?? []))) }
             switch m {
             case .move:
                 a.offset = snapMove(max(0, a.offset + dt), a.duration, [a.id])
@@ -1766,6 +1768,15 @@ struct TimelineCanvas: View {
             case .trimEnd: a.duration = max(0.05, snap(a.offset + a.duration + dt) - a.offset)
             }
             audioPreview = a
+            if var v = pic, m != .move || a.lane == a0.lane {
+                // linked V1 picture takes the same edit on screen, as it will when you let go
+                switch m {
+                case .move: v.offset = max(0, v.offset + a.offset - a0.offset)
+                case .trimStart: let d = max(-v.sourceIn / v.sp, min(a.offset - a0.offset, v.duration - 0.05)); v.offset += d; v.sourceIn += d * v.sp; v.duration -= d
+                case .trimEnd: v.duration = max(0.05, v.duration + a.duration - a0.duration)
+                }
+                editor.preview = v
+            }
         case "fade":
             guard var f = fadeDrag, let v = volTarget(f.id) else { return }
             let raw = f.out ? (v.rect.maxX - loc.x) / pps : (loc.x - v.rect.minX) / pps
