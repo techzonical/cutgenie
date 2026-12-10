@@ -784,6 +784,7 @@ struct TimelineCanvas: View {
             let drawStart = CACurrentMediaTime(); defer { DrawTiming.add(CACurrentMediaTime() - drawStart) }
             _ = wfTick      // redraw when waveforms / thumbnails arrive
             _ = glideTick
+            Glide.prepare(ed.project)
             defer { if Glide.running { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 120) { glideTick &+= 1 } } }
             // content is drawn in timeline coordinates, shifted by the scroll position; only what is visible is drawn
             let t0 = sx / pps, t1 = (sx + size.width) / pps
@@ -2528,10 +2529,19 @@ enum Glide {
     nonisolated(unsafe) static var hint: [String: Double] = [:]     // where an item should glide in from, if not where it was drawn
     static let dur = 0.22
     static var running: Bool { !anim.isEmpty }
+    nonisolated(unsafe) static var fresh: [Double] = []     // where items that just appeared start (the right halves of a cut)
+    /// a cut (blade, ⌘B) stays perfectly still: the left half only got shorter where a new piece now starts
+    static func prepare(_ p: Project) {
+        var f: [Double] = []
+        for c in p.clips + (p.upperClips ?? []) where target[c.id] == nil { f.append(c.offset) }
+        for a in p.audioClips ?? [] where target[a.id] == nil { f.append(a.offset) }
+        fresh = target.isEmpty ? [] : f
+    }
     static func at(_ id: String, _ o: Double, _ d: Double, live: Bool) -> (Double, Double) {
         let now = CACurrentMediaTime()
         if live { anim[id] = nil; target[id] = (o, d); drawn[id] = (o, d); return (o, d) }
-        if let t = target[id], abs(t.0 - o) > 0.0005 || abs(t.1 - d) > 0.0005, let w = drawn[id], abs(w.0 - o) < 600 {
+        let split = { (t: (Double, Double)) in abs(t.0 - o) < 0.0005 && d < t.1 && fresh.contains { abs($0 - (o + d)) < 0.0005 } }
+        if let t = target[id], abs(t.0 - o) > 0.0005 || abs(t.1 - d) > 0.0005, !split(t), let w = drawn[id], abs(w.0 - o) < 600 {
             if let h = hint.removeValue(forKey: id) { anim[id] = A(fo: h, fd: d, t0: now) }   // e.g. trim start: kept part slides in
             else { anim[id] = A(fo: w.0, fd: w.1, t0: now) }       // starts from where it is now, even mid-glide
         }
