@@ -17,7 +17,9 @@ struct EffectsInspector: View {
     }
     var body: some View { SectionsPanel { panel } }
     @ViewBuilder var panel: some View {
-        if let u = upperID { ScrollView { VStack(alignment: .leading, spacing: 0) { PipControls(editor: editor, dragState: editor.drag, live: editor.live, id: u); ClipInspector(editor: editor).frame(minHeight: 380) } } }
+        if let u = upperID { ScrollView { VStack(alignment: .leading, spacing: 0) { PipControls(editor: editor, dragState: editor.drag, live: editor.live, id: u)
+            // clip settings (speed, volume...) only where there are some; a V2+ clip had an empty "select a clip" box here
+            if editor.project.clips.contains(where: { $0.id == u }) { ClipInspector(editor: editor) } } } }
         else if layerIDs.isEmpty { ClipInspector(editor: editor) }
         else { LayerEffects(editor: editor, live: editor.live, dragState: editor.drag, ids: layerIDs).id(layerIDs.joined(separator: ",")) }
     }
@@ -679,9 +681,10 @@ struct PipControls: View {
             xf("shadow", n) })
         let see = Binding<Double>(get: { (1 - (x.value("opacity", at: local).first ?? 1)) * 100 }, set: { xf("opacity", [1 - $0 / 100]) })
         let px = Double(editor.project.settings.height) / 100
+        let margin = 2.0     // % of the frame height between a placed clip and the frame edge (about 22 px at 1080p)
         func place(_ col: Int, _ row: Int) {
             let s = min(scale, 1)
-            xf("position", [Double(col) * (aspect * 50 * (1 - s) - (s < 1 ? 5 : 0)), Double(row) * (50 * (1 - s) - (s < 1 ? 4.5 : 0))]); done()
+            xf("position", [Double(col) * (aspect * 50 * (1 - s) - (s < 1 ? margin : 0)), Double(row) * (50 * (1 - s) - (s < 1 ? margin : 0))]); done()
         }
         let pos = x.value("position", at: local)
         return QuickBox {
@@ -698,7 +701,7 @@ struct PipControls: View {
                             GridRow {
                                 ForEach([-1, 0, 1], id: \.self) { col in
                                     let s = min(scale, 1)
-                                    let ex = Double(col) * (aspect * 50 * (1 - s) - (s < 1 ? 5 : 0)), ey = Double(r) * (50 * (1 - s) - (s < 1 ? 4.5 : 0))
+                                    let ex = Double(col) * (aspect * 50 * (1 - s) - (s < 1 ? margin : 0)), ey = Double(r) * (50 * (1 - s) - (s < 1 ? margin : 0))
                                     let on = s < 0.999 && pos.count > 1 && abs(pos[0] - ex) < 0.5 && abs(pos[1] - ey) < 0.5
                                     Button { place(col, r) } label: {
                                         RoundedRectangle(cornerRadius: 3).fill(on ? Brand.accent : Color.white.opacity(0.08))
@@ -715,9 +718,9 @@ struct PipControls: View {
             let _ = presetTick
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
                 Tile(title: "Full frame", icon: "rectangle") { layout { _ in } }
-                Tile(title: "Corner box", icon: "rectangle.inset.topright.filled") { layout { $0.scale = 0.35; $0.position = [52, 28] } }
-                Tile(title: "Rounded box", icon: "app") { layout { $0.scale = 0.35; $0.position = [52, -28]; $0.maskKind = "rect"; $0.mask = [0, 0, aspect * 100, 100, 8, 0]; $0.shadow = [0.5, 20, 10, 135] } }
-                Tile(title: "Circle cam", icon: "circle") { layout { $0.scale = 0.4; $0.position = [aspect * 50 - 20, -28]; $0.maskKind = "circle"; $0.mask = [0, 0, 70, 70, 0, 0] } }
+                Tile(title: "Corner box", icon: "rectangle.inset.topright.filled") { layout { $0.scale = 0.35; $0.position = [aspect * 50 * 0.65 - margin, 50 * 0.65 - margin] } }
+                Tile(title: "Rounded box", icon: "app") { layout { $0.scale = 0.35; $0.position = [aspect * 50 * 0.65 - margin, -(50 * 0.65 - margin)]; $0.maskKind = "rect"; $0.mask = [0, 0, aspect * 100, 100, 8, 0]; $0.shadow = [0.5, 20, 10, 135] } }
+                Tile(title: "Circle cam", icon: "circle") { layout { $0.scale = 0.4; $0.position = [aspect * 50 - 14 - margin, -(50 - 14 - margin)]; $0.maskKind = "circle"; $0.mask = [0, 0, 70, 70, 0, 0] } }
                 Tile(title: "Left half", icon: "rectangle.lefthalf.filled") { layout { $0.crop = [0.25, 0.25, 0, 0]; $0.position = [-44.4, 0] } }
                 Tile(title: "Right half", icon: "rectangle.righthalf.filled") { layout { $0.crop = [0.25, 0.25, 0, 0]; $0.position = [44.4, 0] } }
             }
