@@ -893,6 +893,10 @@ struct TimelineCanvas: View {
                     a.offset = max(0, raw.offset + up.offset - v0.offset)
                     if up.sourceIn != v0.sourceIn || up.duration != v0.duration { a.sourceIn = raw.sourceIn + (up.sourceIn - v0.sourceIn) / max(v0.sp, 0.01); a.duration = up.duration }
                 }
+                if let l = raw.link, let pv = ed.preview, pv.id == l, let v0 = ed.project.clips.first(where: { $0.id == l }) {
+                    // its V1 picture is being trimmed or moved: the sound follows on screen, the way it will after the edit
+                    a = Editor.followPicture(a, was: raw, picture: v0, now: pv)
+                }
                 if let g = groupDt, ed.selection.contains(a.id) { a.offset += g }
                 if a.offset + a.duration < t0 || a.offset > t1 { continue }
                 let sel = ed.selection.contains(a.id)

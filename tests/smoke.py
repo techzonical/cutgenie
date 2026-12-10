@@ -22,7 +22,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   presets   a clip's look (size, shadow) saved as a preset comes back when applied, and the preset can be deleted
   shapes    star and wipe masks: the star's tip shows and the gap between its points is hidden; a wipe keeps one side
   v1move    dragging V1's name to V3: its clips go up, V2's come down to V1
-  linktrim  trimming a V1 clip trims its linked sound recording the same way
+  linktrim  trim, roll and slip on V1 keep its linked sound recording lined up
   soundfx   A1 effects work on a separate recording on A1; two presets stack (bass +6 dB and a -1 dB limiter)
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
@@ -246,6 +246,11 @@ try:
     pj = ctl("get_project").get("project", {}); cs = {c["id"]: c for c in pj["clips"]}; ws = {w["id"]: w for w in pj["audioClips"]}
     def same(c, w): return abs(c["offset"] - w["offset"]) < 1e-3 and abs(c["duration"] - w["duration"]) < 1e-3
     ok = same(cs["c1"], ws["w1"]) and same(cs["c2"], ws["w2"]) and abs(ws["w1"]["sourceIn"] - 1.0) < 1e-3
+    w2in = ws["w2"]["sourceIn"]
+    ctl("roll", f"at={cs['c1']['offset'] + cs['c1']['duration']}", "delta=0.5")
+    ctl("slip", "clip=c2", "delta=0.2")
+    pj = ctl("get_project").get("project", {}); cs = {c["id"]: c for c in pj["clips"]}; ws = {w["id"]: w for w in pj["audioClips"]}
+    ok = ok and same(cs["c1"], ws["w1"]) and same(cs["c2"], ws["w2"]) and abs(ws["w2"]["sourceIn"] - (w2in + 0.7)) < 1e-3
     check("linktrim", ok, f"V1 c1 {cs['c1']['offset']:.2f}+{cs['c1']['duration']:.2f} sound {ws['w1']['offset']:.2f}+{ws['w1']['duration']:.2f} (in {ws['w1']['sourceIn']:.2f}); c2 {cs['c2']['offset']:.2f} sound {ws['w2']['offset']:.2f}")
     kp = os.path.join(WORK, "tracks.cutgenie.json")
     json.dump({"version": 1, "name": "tracks", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "h", "path": hlg}],
