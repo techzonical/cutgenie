@@ -39,6 +39,8 @@
 - Fixed: trimming a V1 clip (select tool or trim tool: trim, roll, slip, slide) left its linked sound recording (a
   separate WAV) as it was, so picture and sound came apart. Any edge of the sound that lines up with the picture now
   keeps lining up, and the sound follows on screen while you drag.
+- Fixed: with the magnetic timeline on, trimming the start of a V1 clip only moved what came after the clip's end;
+  clips on V2+ and sound above it stayed put. Everything after the trim point now moves with it, like Premiere.
 - Trim tool on a cut with the magnetic timeline on: a ripple trim (the clips after it close up or make room, like
   Premiere's ripple edit). Hold ⇧, or switch magnetic off, to roll the cut instead.
 - Track resizing is smooth: only the timeline redraws while you drag.

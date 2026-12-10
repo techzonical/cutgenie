@@ -2139,8 +2139,14 @@ public final class Editor: ObservableObject {
                     var n = r; n.offset = old.offset
                     try await mutate { p in
                         p.clips[i] = n
-                        self.shiftConnected(&p, clip: old.id, by: -d)
-                        self.rippleAfter(&p, from: end, by: -d, except: old.id)
+                        // everything after the trim point moves with the picture (like Premiere's ripple edit): the
+                        // clips on V2+ and sound above this clip too, not only what comes after its end
+                        let from = old.offset
+                        if var ov = p.overlays {      // graphics connected to this clip that start before that point
+                            for k in ov.indices where ov[k].connectedTo == old.id && ov[k].offset < from - self.frame * 0.25 { ov[k].offset -= d }
+                            p.overlays = ov
+                        }
+                        self.rippleAfter(&p, from: from, by: -d, except: old.id)
                     }
                 case .move:
                     // take the clip out, drop it where it lands (before the first clip whose middle is after the drop point), close all gaps
