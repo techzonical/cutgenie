@@ -1722,7 +1722,9 @@ struct TimelineCanvas: View {
                     return
                 }
                 upPreview = nil
-                editor.preview = editor.dragResult(m, clip: s.id, delta: dt, magnetRange: editor.snapping ? Self.snapPx / pps : 0)
+                let mr = editor.snapping ? Self.snapPx / pps : 0
+                editor.preview = m == .move && !editor.magnetic && !dupDrag ? editor.freeMove(s.id, delta: dt, magnetRange: mr)
+                    : editor.dragResult(m, clip: s.id, delta: dt, magnetRange: mr)
                 if let pv = editor.preview, editor.snapping {
                     let pts = editor.snapPoints(excluding: [s.id])
                     setSnap([pv.offset, pv.offset + pv.duration].first { e in pts.contains { abs($0 - e) < 0.0005 } }.map { $0 * pps })

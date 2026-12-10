@@ -48,6 +48,9 @@
   right-click ▸ Size for small, medium, large, all tracks of that kind, or reset.
 - Magnetic timeline: V1 never keeps a gap. Any edit that would leave one (delete, move, trim, drop) closes it, and
   everything after moves up with it. Switch magnetic off (P) to leave gaps.
+- Magnetic on works like Final Cut: what sits on a V1 clip (V2+ clips, extra sound, graphics, titles, markers) moves
+  with it when it moves. Magnetic off works like Premiere: a V1 clip goes exactly where you drop it and overwrites what's
+  there.
 - Magnetic timeline: dragging a V1 clip shows the other clips making room live, so it reorders instead of moving freely.
 - Track resizing is smooth: only the timeline redraws while you drag.
 - V1 can be moved like the other video tracks: drag its name, or right-click ▸ Move track up.

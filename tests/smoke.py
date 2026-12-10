@@ -22,6 +22,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   presets   a clip's look (size, shadow) saved as a preset comes back when applied, and the preset can be deleted
   shapes    star and wipe masks: the star's tip shows and the gap between its points is hidden; a wipe keeps one side
   v1move    dragging V1's name to V3: its clips go up, V2's come down to V1
+  modes     magnetic carries V2 clips with V1, off overwrites like Premiere
   linktrim  trim, roll, slip and the blade on V1 keep its linked sound recording lined up
   soundfx   A1 effects work on a separate recording on A1; two presets stack (bass +6 dB and a -1 dB limiter)
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
@@ -265,6 +266,16 @@ try:
     cut_ok = gap_ok and len(au) == 2 and abs(au[0]["offset"] + au[0]["duration"] - 2) < 1e-3 and abs(au[1]["offset"] - 2) < 1e-3
     ok = ok and cut_ok
     check("linktrim", ok, f"V1 c1 {cs['c1']['offset']:.2f}+{cs['c1']['duration']:.2f} sound {ws['w1']['offset']:.2f}+{ws['w1']['duration']:.2f} (in {ws['w1']['sourceIn']:.2f}); c2 {cs['c2']['offset']:.2f} sound {ws['w2']['offset']:.2f}")
+    # magnetic on (Final Cut): a V1 clip moved carries the V2 clip on it; off (Premiere): dropping over a clip overwrites it
+    mp = os.path.join(WORK, "modes.cutgenie.json")
+    json.dump({"version": 1, "name": "modes", "titles": [], "assets": [{"id": "a", "path": a}],
+               "clips": [clip(1, "a", 0, 4, 0), clip(2, "a", 1, 4, 4)], "upperClips": [dict(clip(5, "a", 0, 1, 5), lane=1)],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(mp, "w"))
+    ctl("open", f"path={mp}"); ctl("drag_edit", "clip=c2", "mode=move", "delta=-4", "magnetic=true")
+    pj = ctl("get_project").get("project", {}); v2 = pj["upperClips"][0]["offset"]
+    ctl("undo"); ctl("drag_edit", "clip=c2", "mode=move", "delta=-2", "magnetic=false")
+    pj = ctl("get_project").get("project", {}); v1 = sorted((c["offset"], c["duration"]) for c in pj["clips"])
+    check("modes", abs(v2 - 1) < 1e-3 and v1 == [(0, 2), (2, 4)], f"V2 clip went with its V1 clip to {v2:.2f}; overwrite left {v1}")
     kp = os.path.join(WORK, "tracks.cutgenie.json")
     json.dump({"version": 1, "name": "tracks", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "h", "path": hlg}],
                "clips": [clip(1, "a", 0, 3, 0)], "upperClips": [dict(clip(2, "h", 0, 2, 0), lane=1), dict(clip(3, "a", 0, 2, 0), lane=2)],

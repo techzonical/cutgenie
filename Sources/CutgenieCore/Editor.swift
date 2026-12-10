@@ -1020,6 +1020,29 @@ public final class Editor: ObservableObject {
 
     // MARK: magnetic timeline helpers
     /// moves every graphic connected to `clip` by `d` seconds
+    /// magnetic timeline (Final Cut's connected clips): what sits above or below a V1 clip (V2+ clips, extra sound,
+    /// loose graphics, titles, markers) is attached to the V1 clip under its start and moves with it when that clip moves.
+    /// Linked sound follows its own picture elsewhere; graphics connected to a clip are moved by shiftConnected.
+    func carryConnected(_ p: inout Project, was: [Clip], moves: [String: Double]) {
+        func d(_ t: Double) -> Double {
+            guard let c = was.first(where: { t >= $0.offset - frame * 0.25 && t < $0.offset + $0.duration - frame * 0.25 }) else { return 0 }
+            return moves[c.id] ?? 0
+        }
+        if var up = p.upperClips {
+            for k in up.indices where synced(p, video: up[k].lane ?? 1) { up[k].offset = max(0, up[k].offset + d(up[k].offset)) }
+            p.upperClips = up
+        }
+        if var ac = p.audioClips {
+            for k in ac.indices where ac[k].link == nil && synced(p, audio: ac[k].lane) { ac[k].offset = max(0, ac[k].offset + d(ac[k].offset)) }
+            p.audioClips = ac
+        }
+        if var ov = p.overlays {
+            for k in ov.indices where ov[k].connectedTo == nil && synced(p, video: ov[k].lane) { ov[k].offset = max(0, ov[k].offset + d(ov[k].offset)) }
+            p.overlays = ov
+        }
+        for k in p.titles.indices { p.titles[k].at = max(0, p.titles[k].at + d(p.titles[k].at)) }
+        if var mk = p.markers { for k in mk.indices where mk[k].clip == nil { mk[k].time += d(mk[k].time) }; p.markers = mk }
+    }
     func shiftConnected(_ p: inout Project, clip: String, by d: Double) {
         if d != 0, var mk = p.markers { for k in mk.indices where mk[k].clip == clip { mk[k].time += d }; p.markers = mk }
         guard d != 0, var ov = p.overlays else { return }
@@ -1222,6 +1245,10 @@ public final class Editor: ObservableObject {
         let rest = project.clips.filter { $0.id != old.id }.sorted { $0.offset < $1.offset }
         let idx = rest.firstIndex { $0.offset + $0.duration / 2 > target } ?? rest.count
         return rest.prefix(idx).reduce(0) { $0 + $1.duration }
+    }
+    /// magnetic off: where a moved V1 clip lands (exactly where dropped, over whatever is there)
+    public func freeMove(_ id: String, delta: Double, magnetRange: Double) -> Clip? {
+        project.clips.first(where: { $0.id == id }).map { isolated(.move, $0, delta: delta, magnetRange: magnetRange) }
     }
     func isolated(_ m: DragMode, _ c: Clip, delta: Double, magnetRange: Double) -> Clip {
         let magnets = snapPoints(excluding: [c.id])
@@ -2188,17 +2215,35 @@ public final class Editor: ObservableObject {
                         var rest = p.clips.filter { $0.id != old.id }.sorted { $0.offset < $1.offset }
                         let idx = rest.firstIndex { $0.offset + $0.duration / 2 > target } ?? rest.count
                         rest.insert(old, at: idx)
-                        var t = 0.0
+                        let was = p.clips
+                        var t = 0.0, moves: [String: Double] = [:]
                         for k in rest.indices {
                             let d = t - rest[k].offset
-                            self.shiftConnected(&p, clip: rest[k].id, by: d)
+                            self.shiftConnected(&p, clip: rest[k].id, by: d); moves[rest[k].id] = d
                             rest[k].offset = t; t += rest[k].duration
                         }
                         p.clips = rest
+                        self.carryConnected(&p, was: was, moves: moves)
                     }
                 }
                 let r = project.clips.first { $0.id == old.id }!
                 return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn, "magnetic": true]
+            }
+            if m == .move {
+                // magnetic off = Premiere: the clip goes exactly where you drop it, and covers (overwrites) what's there
+                let old = project.clips[i]
+                let r = isolated(.move, old, delta: delta, magnetRange: mr)
+                try await mutate { p in
+                    p.clips.removeAll { $0.id == old.id }
+                    let a = r.offset, b = r.offset + r.duration
+                    self.splitAt(&p, a); self.splitAt(&p, b)
+                    let gone = Set(p.clips.filter { $0.offset >= a - self.frame * 0.5 && $0.offset + $0.duration <= b + self.frame * 0.5 }.map(\.id))
+                    p.clips.removeAll { gone.contains($0.id) }
+                    p.overlays = p.overlays?.map { var o = $0; if let c = o.connectedTo, gone.contains(c) { o.connectedTo = nil }; return o }
+                    p.clips.append(r); p.clips.sort { $0.offset < $1.offset }
+                    self.shiftConnected(&p, clip: old.id, by: r.offset - old.offset)
+                }
+                return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn]
             }
             let r = try need(dragResult(m, clip: project.clips[i].id, delta: delta, magnetRange: mr), "clip")
             try await mutate { p in let old = p.clips[i]; self.shiftConnected(&p, clip: r.id, by: r.offset - old.offset); p.clips[i] = r }
