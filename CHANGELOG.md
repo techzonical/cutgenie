@@ -23,6 +23,12 @@
   (`save_clip_preset`, `apply_clip_preset`, `delete_clip_preset`).
 - More mask shapes: diamond, triangle, hexagon, star, heart and wipe (a straight soft edge, for split screens), each with
   a rotation (`clip_mask kind=… rotation=`).
+- Fixed: A1's effects (EQ, gate, compressor, limiter, output gain) did nothing to a separate recording placed on A1 -
+  only the camera's own sound was processed, in playback and in export. They now work on both.
+- 16 ready-made sound presets, each doing one job (voice clarity, warm voice, bass boost, de-ess, phone effect, music
+  under voice, noise gate, podcast compression, punchy YouTube voice, loudness-safe limiter...). Audio ▸ Presets ▸ Add
+  stacks them on the track's own effects, so several can be combined; Clear all effects starts again
+  (`apply_audio_preset mode=add`, `clear_audio_effects`).
 
 ## 26.1.3 (9 December 2026)
 

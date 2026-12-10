@@ -976,7 +976,8 @@ public final class Editor: ObservableObject {
     public func chain(for track: String) -> AudioChain { track == "A1" ? (project.audioChain ?? AudioChain()) : (project.trackAudio?[track] ?? AudioChain()) }
     /// puts a track's effects into the project and into the playing sound at once
     func storeChain(_ c: AudioChain, track: String) {
-        if track == "A1" { project.audioChain = c; built?.audioStore.set(c); return }
+        // A1's effects work on the camera sound AND on a separate recording placed on A1 (its own playback track)
+        if track == "A1" { project.audioChain = c; built?.audioStore.set(c); built?.laneAudio[1]?.set(c); return }
         var t = project.trackAudio ?? [:]; t[track] = c; project.trackAudio = t
         if let n = Int(track.dropFirst()) { built?.laneAudio[n]?.set(c) }
     }
@@ -1870,18 +1871,29 @@ public final class Editor: ObservableObject {
             return ["saved": name]
         case "apply_audio_preset":
             // name= [tracks=A1,A2] (default: the track shown in the Audio panel)
+            // [mode=add]: stack it on the track's own effects instead of replacing them (built-in presets are made for this)
             let name = try need(str(c, "name"), "name")
-            var ch = try JSONDecoder().decode(AudioChain.self, from: Data(contentsOf: Editor.audioPresetsDir.appendingPathComponent(name + ".json")))
+            let file = Editor.audioPresetsDir.appendingPathComponent(name + ".json")
+            guard let preset = FileManager.default.fileExists(atPath: file.path) ? try JSONDecoder().decode(AudioChain.self, from: Data(contentsOf: file)) : AudioPresets.named(name)
+            else { throw RenderError.message("No preset called \(name)") }
+            let add = str(c, "mode") == "add"
             let tracks = (str(c, "tracks") ?? audioTrack).split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
             let before = project
             for t in tracks {
+                var ch = add ? AudioPresets.stack(chain(for: t), preset) : preset
                 if t == "A1" { ch.targetLUFS = audioChain.targetLUFS }
                 storeChain(ch, track: t)
             }
             if before != project { undoStack.append(before); redoStack = [] }
             return ["tracks": tracks]
         case "list_audio_presets":
-            return ["presets": Editor.savedAudioPresets()]
+            return ["presets": Editor.savedAudioPresets(), "built_in": AudioPresets.names]
+        case "clear_audio_effects":
+            // [tracks=] : every effect off on the track (EQ flat, no gate, compressor or limiter, output 0 dB)
+            let before = project
+            for t in (str(c, "tracks") ?? audioTrack).split(separator: ",").map(String.init) { var ch = AudioChain(); if t == "A1" { ch.targetLUFS = nil }; storeChain(ch, track: t) }
+            if before != project { undoStack.append(before); redoStack = [] }
+            return [:]
         case "delete_audio_preset":
             let name = try need(str(c, "name"), "name")
             try FileManager.default.trashItem(at: Editor.audioPresetsDir.appendingPathComponent(name + ".json"), resultingItemURL: nil)
@@ -2275,7 +2287,7 @@ public final class Editor: ObservableObject {
                 last = r.lufs
                 if abs(r.lufs - target) < 0.2 { break }
                 var ch = chain(for: "A1"); ch.outputGainDb += target - r.lufs; ch.targetLUFS = target
-                project.audioChain = ch; b.audioStore.set(ch)
+                project.audioChain = ch; b.audioStore.set(ch); b.laneAudio[1]?.set(ch)
             }
             let r = try await Blocking.run { try Loudness.measure(b, from: c["from"] as? Double, to: c["to"] as? Double) }
             lastLoudness = LoudnessResult(lufs: r.lufs, peakDb: r.peakDb)

@@ -411,7 +411,7 @@ public enum Renderer {
             guard let tr = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
             let pr = AVMutableAudioMixInputParameters(track: tr)
             // the track's own effects (EQ, compressor...), after each clip's volume
-            let ls = AudioStore(p.trackAudio?["A\(lane)"] ?? AudioChain()); ls.meters = false
+            let ls = AudioStore((lane == 1 ? p.audioChain : p.trackAudio?["A\(lane)"]) ?? AudioChain()); ls.meters = false   // a recording on A1 gets A1's effects
             pr.audioTapProcessor = AudioTap.make(ls); laneAudio[lane] = ls
             var laneEnd = 0.0
             for a0 in (p.audioClips ?? []).filter({ $0.lane == lane }).sorted(by: { $0.offset < $1.offset }) where a0.offset < endT {

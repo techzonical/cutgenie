@@ -155,7 +155,16 @@ struct AudioInspector: View {
         let ps = Editor.savedAudioPresets()
         let tracks = ["A1"] + (0..<max(0, editor.project.audioLanes ?? 0)).map { "A\($0 + 2)" }
         return Menu {
-            if ps.isEmpty { Text("No saved presets yet") }
+            // ready-made presets, each one job: pick several to stack them on this track
+            Section("Add to \(editor.audioTrack): shape the sound") {
+                ForEach(AudioPresets.shaping.map { $0.0 }, id: \.self) { p in Button(p) { run(["cmd": "apply_audio_preset", "name": p, "mode": "add"]) } }
+            }
+            Section("Add to \(editor.audioTrack): control the level") {
+                ForEach(AudioPresets.levels.map { $0.0 }, id: \.self) { p in Button(p) { run(["cmd": "apply_audio_preset", "name": p, "mode": "add"]) } }
+            }
+            Button("Clear all effects on \(editor.audioTrack)") { run(["cmd": "clear_audio_effects"]) }
+            Divider()
+            if ps.isEmpty { Text("No saved presets of your own yet") }
             else {
                 Section("Apply to \(editor.audioTrack)") {
                     ForEach(ps, id: \.self) { p in Button(p) { run(["cmd": "apply_audio_preset", "name": p]) } }

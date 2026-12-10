@@ -21,6 +21,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   shadow    a picture-in-picture shadow can point any way: at 315° it falls up-left, not down-right
   presets   a clip's look (size, shadow) saved as a preset comes back when applied, and the preset can be deleted
   shapes    star and wipe masks: the star's tip shows and the gap between its points is hidden; a wipe keeps one side
+  soundfx   A1 effects work on a separate recording on A1; two presets stack (bass +6 dB and a -1 dB limiter)
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
 Usage:  python3 tests/smoke.py [path/to/Cutgenie binary]      (default: .build/release/Cutgenie)
@@ -272,6 +273,24 @@ try:
     left, right = px(fw, 300, 540), px(fw, 1600, 540)
     check("shapes", st.get("ok") is True and wp.get("ok") is True and tip < 240 and notch > 250 and (left > 250) != (right > 250),
           f"star tip {tip:.0f}, notch {notch:.0f}; wipe left {left:.0f}, right {right:.0f}")
+    noise = os.path.join(WORK, "noise.wav")
+    ff("-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.25:d=6", "-ar", "48000", noise)
+    np_ = os.path.join(WORK, "noise.cutgenie.json")
+    json.dump({"version": 1, "name": "noise", "titles": [], "assets": [{"id": "h", "path": hlg}, {"id": "n", "path": noise}],
+               "clips": [clip(1, "h", 0, 6, 0)],
+               "audioClips": [{"id": "x1", "asset": "n", "name": "noise", "lane": 1, "offset": 0, "sourceIn": 0, "duration": 6, "gainDb": 0}],
+               "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(np_, "w"))
+    def stats(path, lp):
+        af = ("lowpass=f=120,lowpass=f=120," if lp else "") + "astats"
+        r = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-vn", "-af", af, "-f", "null", "-"], capture_output=True, text=True).stderr
+        rms = [float(l.split()[-1]) for l in r.splitlines() if "RMS level dB" in l]; pk = [float(l.split()[-1]) for l in r.splitlines() if "Peak level dB" in l]
+        return (rms[-1] if rms else -99), (pk[-1] if pk else 99)
+    ctl("open", f"path={np_}"); ctl("audio_track", "track=A1")
+    o1 = os.path.join(WORK, "dry.mp4"); ctl("export", f"out={o1}", "from=1", "to=5", "codec=h264", "mbps=4", "overwrite=true")
+    ctl("apply_audio_preset", "name=Bass boost", "mode=add"); ctl("apply_audio_preset", "name=Loudness safe (limiter -1 dB)", "mode=add")
+    o2 = os.path.join(WORK, "wet.mp4"); ctl("export", f"out={o2}", "from=1", "to=5", "codec=h264", "mbps=4", "overwrite=true")
+    b1, _ = stats(o1, True); b2, _ = stats(o2, True); _, pk2 = stats(o2, False)
+    check("soundfx", 4.5 < b2 - b1 < 7.5 and pk2 <= -0.5, f"bass {b1:.1f} -> {b2:.1f} dB ({b2 - b1:+.1f}), peak after {pk2:.1f} dB")
     ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
     check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
 finally:
