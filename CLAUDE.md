@@ -10,4 +10,4 @@
 
 ## Timeline behaviour is locked
 
-- The timeline's editing behaviour is approved and described in `TIMELINE-BEHAVIOUR.md` (latest git tag `timeline-locked-26.2-glide`). Ask the owner before changing it, and run `python3 tests/smoke.py` after any timeline change. If an experiment breaks it, go back to that tag.
+- The timeline's editing behaviour is approved and described in `TIMELINE-BEHAVIOUR.md` (latest git tag `timeline-locked-26.2-final`). Ask the owner before changing it, and run `python3 tests/smoke.py` after any timeline change. If an experiment breaks it, go back to that tag.

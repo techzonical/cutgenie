@@ -1,7 +1,7 @@
 # Timeline behaviour (locked)
 
 The owner approved this timeline behaviour on 10 December 2026 as "the perfect behaviour". It is tagged in git as
-`timeline-locked-26.2-glide` (the earlier `timeline-locked-26.2` is the same without the glide). If a later change breaks any of it, compare with that tag or restore from it, and ask the owner
+`timeline-locked-26.2-final` (earlier lock points `timeline-locked-26.2-glide` and `timeline-locked-26.2` is the same without the glide). If a later change breaks any of it, compare with that tag or restore from it, and ask the owner
 before changing it on purpose.
 
 ## Two modes
@@ -74,6 +74,11 @@ picture's edges.
   smoothly.
 - **What follows the pointer exactly:** the dragged clip, its linked sound and trim edges. `Glide` in
   `EditorWindow.swift`.
+- **Trim start to playhead (⌥[ or the button), magnetic on.** The part left of the playhead goes. The kept part and its
+  sound slide left from the playhead, and the playhead rides along to the clip's new start, which is the frame you
+  trimmed to. Trim end leaves the playhead on the cut.
+- **Cuts stay still.** ⌘B, the blade tool and ⇧B never glide: a split is recognised (left half shorter, new piece
+  starting at its end), and items that are gone are forgotten so a reused clip name can't glide in. `Glide.prepare`.
 - **No flash on drop.** Dropped items stay drawn where they were dropped until the edit has landed (`commit`,
   `groupDtRaw` / `groupBase`). The dragged clip is drawn above the clips it passes.
 
