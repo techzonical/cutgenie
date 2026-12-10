@@ -316,7 +316,8 @@ struct TimelinePanel: View {
     @State private var rmonitor: Any?
     let rulerH = 22.0, gfxH = 18.0, videoH = 40.0, audioH = 54.0, labelW = 64.0
 
-    enum Row: Hashable { case lane(Int), video, audio, alane(Int) }
+    enum Row: Hashable { case lane(Int), video, audio, alane(Int)
+        var isVideoRow: Bool { switch self { case .lane, .video: return true; default: return false } } }
     // the track list and each track's top are worked out once per change, not once per drawn clip (500+ per redraw)
     nonisolated(unsafe) static var layoutMemo: (key: [Double], rows: [Row], ys: [Row: Double], hs: [Row: Double])?
     // a track being resized: its height lives here during the drag (only the timeline redraws), and goes into the project at the end
@@ -498,7 +499,7 @@ struct TimelinePanel: View {
     /// so the line follows the pointer smoothly while the track grows)
     func resizeHandle(_ r: Row, _ name: String, top: Bool) -> some View {
         let key = "\(name) \(top ? "top" : "bottom")"
-        return Color.clear.frame(height: 5).contentShape(Rectangle())
+        return Color.clear.frame(height: 7).contentShape(Rectangle())
             // the edge being grabbed lights up across the track name, so it is clear which track will change
             .overlay(alignment: top ? .top : .bottom) {
                 if resizeHover == key { Rectangle().fill(Brand.accent).frame(height: 2) }
@@ -539,7 +540,8 @@ struct TimelinePanel: View {
                 TrackHeader(editor: editor, name: name, isVideo: { if case .alane = r { return false }; return r != .audio }(),
                             height: height(r), synced: on, hidden: (editor.project.hiddenTracks ?? []).contains(name), canLock: true,
                             soundOff: (editor.project.hiddenTracks ?? []).contains("\(name) SOUND"),
-                            resetHeight: { var d = editor.project.trackHeights ?? [:]; d[name] = nil; editor.project.trackHeights = d.isEmpty ? nil : d })
+                            resetHeight: { var d = editor.project.trackHeights ?? [:]; d[name] = nil; editor.project.trackHeights = d.isEmpty ? nil : d },
+                            setAll: { h in for x in rows where x.isVideoRow == r.isVideoRow { editor.setTrackHeight(self.name(x), h) } })
                     .equatable()
                     .frame(width: labelW, height: height(r)).background(Color(white: r == .video ? 0.17 : 0.14))
                     .overlay { if trackDrop == name, trackDrag != name { RoundedRectangle(cornerRadius: 3).stroke(Brand.accent, lineWidth: 2).padding(1) } }
@@ -556,8 +558,10 @@ struct TimelinePanel: View {
                             if let to = trackDrop, to != name { Task { _ = await editor.handle(["cmd": "move_track", "track": name, "to": to]) } }
                             trackDrag = nil; trackDrop = nil
                         })
-                    .overlay(alignment: .bottom) { resizeHandle(r, name, top: false) }
-                    .overlay(alignment: .top) { resizeHandle(r, name, top: true) }
+                    // one edge per track, so a line between two tracks always belongs to just one of them (like Premiere):
+                    // video tracks grow upward from their top line, audio tracks downward from their bottom line
+                    .overlay { if resizeHover?.hasPrefix(name + " ") == true { RoundedRectangle(cornerRadius: 3).stroke(Brand.accent.opacity(0.7), lineWidth: 1.5).padding(1) } }
+                    .overlay(alignment: r.isVideoRow ? .top : .bottom) { resizeHandle(r, name, top: r.isVideoRow) }
                     .overlay(Rectangle().frame(height: 0.5).foregroundStyle(Color.black), alignment: .bottom)
             }
             }
@@ -830,6 +834,7 @@ struct TimelineCanvas: View {
             let vy = panel.rowY(.video), ay = panel.rowY(.audio)
             for raw in ed.project.clips {
                 var c = (ed.preview?.id == raw.id ? ed.preview : nil) ?? raw
+                if ed.preview?.id != raw.id, let o = TimelineCanvas.shuffle[raw.id] { c.offset = o }   // magnetic move: others make room
                 if let g = groupDt, ed.selection.contains(c.id) { c.offset += g }
                 if c.offset + c.duration < t0 || c.offset > t1 { continue }
                 let path = assets[c.asset] ?? ""
@@ -897,6 +902,7 @@ struct TimelineCanvas: View {
                     // its V1 picture is being trimmed or moved: the sound follows on screen, the way it will after the edit
                     a = Editor.followPicture(a, was: raw, picture: v0, now: pv)
                 }
+                if let l = raw.link, let o = TimelineCanvas.shuffle[l], let v0 = ed.project.clips.first(where: { $0.id == l }) { a.offset = raw.offset + o - v0.offset }
                 if let g = groupDt, ed.selection.contains(a.id) { a.offset += g }
                 if a.offset + a.duration < t0 || a.offset > t1 { continue }
                 let sel = ed.selection.contains(a.id)
@@ -1188,10 +1194,11 @@ struct TimelineCanvas: View {
     }
 
     nonisolated(unsafe) static var committing = false
+    nonisolated(unsafe) static var shuffle: [String: Double] = [:]   // magnetic move preview: V1 clip id -> where it goes
     /// apply an edit; the dragged item stays drawn where it was dropped until the timeline has the new positions (no jump back)
     func commit(_ cmd: [String: Any]) {
         TimelineCanvas.committing = true
-        Task { _ = await editor.handle(cmd); editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
+        Task { _ = await editor.handle(cmd); TimelineCanvas.shuffle = [:]; editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
     }
     nonisolated(unsafe) static var rightClick: ((CGPoint) -> NSMenu?)?
 
@@ -1707,7 +1714,7 @@ struct TimelineCanvas: View {
                 if m == .move, let l = panel.videoLaneAt(loc.y), startRow == .video, !dupDrag, var u = editor.project.clips.first(where: { $0.id == s.id }) {
                     // V1 clip dragged up onto a video track: show it there
                     u.lane = l; u.offset = snapMove(max(0, ((u.offset + dt) * editor.exactFPS).rounded() / editor.exactFPS), u.duration, [u.id])
-                    upPreview = u; editor.preview = nil
+                    upPreview = u; editor.preview = nil; TimelineCanvas.shuffle = [:]
                     trimHint = loc.y < panel.rulerH ? (u.offset * pps, "New track V\(l + 1)") : nil
                     return
                 }
@@ -1718,8 +1725,10 @@ struct TimelineCanvas: View {
                     setSnap([pv.offset, pv.offset + pv.duration].first { e in pts.contains { abs($0 - e) < 0.0005 } }.map { $0 * pps })
                 }
                 // magnetic move: show where the clip will drop in (the other clips close up around it)
+                TimelineCanvas.shuffle = [:]
                 if m == .move && editor.magnetic && !dupDrag && !(startRow == .audio && { if case .alane? = panel.rowAt(loc.y) { return true }; return false }()) {
                     trimHint = (editor.magneticDropTime(s.id, delta: dt) * pps, "Drop here")
+                    TimelineCanvas.shuffle = editor.magneticShuffle(s.id, delta: dt)
                 }
             }
         case "vup":
@@ -1839,7 +1848,7 @@ struct TimelineCanvas: View {
         dbLabel.text = nil
         defer {
             session = nil; marquee = nil; trimHint = nil; dupDrag = false; snapX = nil; groupDt = nil
-            if !TimelineCanvas.committing { editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
+            if !TimelineCanvas.committing { TimelineCanvas.shuffle = [:]; editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
         }
         if let g = groupDt {
             if abs(g * pps) >= 2 { commit(["cmd": "move_items", "delta": g]) }
@@ -2256,6 +2265,7 @@ struct TrackHeader: View, Equatable {
     let name: String, isVideo: Bool, height: Double, synced: Bool, hidden: Bool, canLock: Bool
     var soundOff = false
     let resetHeight: () -> Void
+    var setAll: (Double) -> Void = { _ in }
     static func == (a: TrackHeader, b: TrackHeader) -> Bool {
         a.name == b.name && a.isVideo == b.isVideo && a.height == b.height && a.synced == b.synced && a.hidden == b.hidden && a.canLock == b.canLock && a.soundOff == b.soundOff
     }
@@ -2301,14 +2311,21 @@ struct TrackHeader: View, Equatable {
         }
         .contentShape(Rectangle())
         .onHover { hover = $0 }
+        // double-click: switch between small and large
+        .onTapGesture(count: 2) { editor.setTrackHeight(name, height < 70 ? 110 : 34) }
         .contextMenu {
             if canLock { Button(synced ? "Lock track" : "Unlock track") { run(["cmd": "sync_lock", "track": name, "on": !synced]) } }
             Button(isVideo ? (hidden ? "Show track" : "Hide track") : (hidden ? "Unmute track" : "Mute track")) { run(["cmd": "track_hidden", "track": name, "on": !hidden]) }
             if hasSoundToggle { Button(soundOff ? "Turn on clip sound" : "Turn off clip sound") { run(["cmd": "track_hidden", "track": "\(name) SOUND", "on": !soundOff]) } }
             Divider()
-            Button("Make taller") { editor.setTrackHeight(name, height + 30) }
-            Button("Make slimmer") { editor.setTrackHeight(name, height - 30) }
-            Button("Reset height") { resetHeight() }
+            Menu("Size") {
+                Button("Small") { editor.setTrackHeight(name, 34) }
+                Button("Medium") { editor.setTrackHeight(name, 64) }
+                Button("Large") { editor.setTrackHeight(name, 110) }
+                Divider()
+                Button(isVideo ? "Set all video tracks to this size" : "Set all audio tracks to this size") { setAll(height) }
+                Button("Reset size") { resetHeight() }
+            }
             Divider()
             let n = Int(name.dropFirst()) ?? 1
             if isVideo {

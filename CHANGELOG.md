@@ -43,6 +43,10 @@
   clips on V2+ and sound above it stayed put. Everything after the trim point now moves with it, like Premiere.
 - Trim tool on a cut with the magnetic timeline on: a ripple trim (the clips after it close up or make room, like
   Premiere's ripple edit). Hold ⇧, or switch magnetic off, to roll the cut instead.
+- Track headers: each line between tracks resizes one track only (video tracks from their top line, audio from their
+  bottom line, like Premiere), and the track that will change lights up. Double-click a header for small / large;
+  right-click ▸ Size for small, medium, large, all tracks of that kind, or reset.
+- Magnetic timeline: dragging a V1 clip shows the other clips making room live, so it reorders instead of moving freely.
 - Track resizing is smooth: only the timeline redraws while you drag.
 - V1 can be moved like the other video tracks: drag its name, or right-click ▸ Move track up.
 

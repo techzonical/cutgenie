@@ -1206,6 +1206,16 @@ public final class Editor: ObservableObject {
         for a in project.audioClips ?? [] where !ex.contains(a.id) && !(a.link.map { ex.contains($0) } ?? false) { m += [a.offset, a.offset + a.duration] }
         return m
     }
+    /// magnetic move preview: where every other V1 clip goes if the clip is dropped here (they close up around its new slot)
+    public func magneticShuffle(_ id: String, delta: Double) -> [String: Double] {
+        guard let old = project.clips.first(where: { $0.id == id }) else { return [:] }
+        var rest = project.clips.filter { $0.id != old.id }.sorted { $0.offset < $1.offset }
+        let idx = rest.firstIndex { $0.offset + $0.duration / 2 > old.offset + delta } ?? rest.count
+        rest.insert(old, at: idx)
+        var t = 0.0, out: [String: Double] = [:]
+        for c in rest { if c.id != id { out[c.id] = t }; t += c.duration }
+        return out
+    }
     public func magneticDropTime(_ id: String, delta: Double) -> Double {
         guard let old = project.clips.first(where: { $0.id == id }) else { return 0 }
         let target = old.offset + delta
