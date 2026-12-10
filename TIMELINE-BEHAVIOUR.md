@@ -6,7 +6,7 @@ before changing it on purpose.
 
 ## Two modes
 
-The magnet button in the tool strip (shortcut P) switches between them.
+The magnet button in the tool strip (shortcut ⌥P) switches between them.
 
 ### Magnetic on: works like Final Cut Pro
 

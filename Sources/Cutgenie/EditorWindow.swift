@@ -59,6 +59,17 @@ struct ContentView: View {
         }.buttonStyle(.borderless)
         .modifier(InstantTip(text: tip, strip: true))
     }
+    /// Final Cut's ⌥[ / ⌥]: trims the selected V1 clip if the playhead is on it, otherwise the V1 clip under the playhead
+    func trimToPlayhead(_ edge: String) {
+        let t = time, cs = editor.project.clips
+        let inside = { (c: Clip) in t > c.offset + 0.001 && t < c.offset + c.duration - 0.001 }
+        guard let c = cs.first(where: { $0.id == editor.selectedClip && inside($0) }) ?? cs.first(where: inside) else {
+            editor.lastMessage = "Put the playhead inside a clip to trim it"; return
+        }
+        // the same edit as the keys, so it ripples with the magnet like any other trim
+        run(["cmd": "drag_edit", "clip": c.id, "mode": edge == "start" ? "trim_start" : "trim_end",
+             "delta": edge == "start" ? t - c.offset : t - (c.offset + c.duration), "magnet_range": 0])
+    }
     func speedLabel(_ s: Double) -> String { (s == s.rounded() ? String(Int(s)) : String(format: "%g", s)) + "×" }
     func shuttle(_ dir: Int) {   // Final Cut J / K / L
         let r = Double(editor.player.rate)
@@ -124,15 +135,11 @@ struct ContentView: View {
             toggle("arrow.right.and.line.vertical.and.arrow.left", editor.snapping, "Snapping", "n") { editor.snapping.toggle() }
             toggle("waveform.path", editor.skimming, "Skimming", "s") { editor.skimming.toggle(); if !editor.skimming { editor.skim(to: nil) } }
             Divider().frame(width: 20).padding(.vertical, 3)
-            icon("scissors.circle", "Cut at playhead", "b", .command, strip: true) { run(["cmd": "blade_selected", "at": time]) }
-            icon("arrow.right.to.line.compact", "Trim start to playhead", "[", .option, strip: true) { run(["cmd": "trim", "clip": editor.selectedClip ?? "", "edge": "start", "to": time], needsClip: true) }
-            icon("arrow.left.to.line.compact", "Trim end to playhead", "]", .option, strip: true) { run(["cmd": "trim", "clip": editor.selectedClip ?? "", "edge": "end", "to": time], needsClip: true) }
-            icon("delete.backward", "Delete", .delete, strip: true) { deleteSelected(ripple: true) }
-            icon("rectangle.dashed", "Delete, leave gap", .delete, .shift, strip: true) {
-                if editor.selection.count > 1 { run(["cmd": "delete_selected", "ripple": false]); return }
-                if let o = editor.selectedOverlay { run(["cmd": "overlay_delete", "id": o]) }
-                else { run(["cmd": "delete", "clip": editor.selectedClip ?? "", "magnetic": false], needsClip: true) }
-            }
+            icon("arrow.right.to.line.compact", "Trim start to playhead", "[", .option, strip: true) { trimToPlayhead("start") }
+            icon("arrow.left.to.line.compact", "Trim end to playhead", "]", .option, strip: true) { trimToPlayhead("end") }
+            // Delete follows the magnet: on = closes up (Final Cut), off = leaves a gap (Premiere)
+            icon("delete.backward", "Delete", .delete, strip: true) { deleteSelected(ripple: editor.magnetic) }
+            // ⌘B (cut at the playhead) and ⇧⌫ (delete, leave a gap) stay as keys only: see the key handler
             Divider().frame(width: 20).padding(.vertical, 3)
             icon("arrow.uturn.backward", "Undo", strip: true) { run(["cmd": "undo"]) }.disabled(!editor.canUndo)
             icon("arrow.uturn.forward", "Redo", strip: true) { run(["cmd": "redo"]) }.disabled(!editor.canRedo)
