@@ -67,8 +67,17 @@ struct ContentView: View {
             editor.lastMessage = "Put the playhead inside a clip to trim it"; return
         }
         // the same edit as the keys, so it ripples with the magnet like any other trim
-        run(["cmd": "drag_edit", "clip": c.id, "mode": edge == "start" ? "trim_start" : "trim_end",
-             "delta": edge == "start" ? t - c.offset : t - (c.offset + c.duration), "magnet_range": 0])
+        let cmd: [String: Any] = ["cmd": "drag_edit", "clip": c.id, "mode": edge == "start" ? "trim_start" : "trim_end",
+                                  "delta": edge == "start" ? t - c.offset : t - (c.offset + c.duration), "magnet_range": 0]
+        Task { await Self.trimAndPark(editor, cmd, start: edge == "start") }
+    }
+    /// after trimming a start to the playhead, the playhead goes to the clip's new start (with the magnet on the timeline
+    /// moved left, so it would otherwise sit later in the video than the frame you chose), like Final Cut
+    static func trimAndPark(_ ed: Editor, _ cmd: [String: Any], start: Bool) async {
+        let r = await ed.handle(cmd)
+        if start, r["ok"] as? Bool == true, let o = r["offset"] as? Double, abs(o - ed.playhead) > 0.0001 {
+            ed.playhead = o; _ = await ed.handle(["cmd": "seek", "time": o])
+        }
     }
     func speedLabel(_ s: Double) -> String { (s == s.rounded() ? String(Int(s)) : String(format: "%g", s)) + "×" }
     func shuttle(_ dir: Int) {   // Final Cut J / K / L
@@ -2185,8 +2194,9 @@ enum KeyHandler {
                     let inside: (Clip) -> Bool = { at > $0.offset + fr * 0.5 && at < $0.offset + $0.duration - fr * 0.5 }
                     let target = ed.project.clips.first { $0.id == ed.selectedClip && inside($0) } ?? ed.project.clips.first(where: inside)
                     if let c = target {
-                        run(["cmd": "drag_edit", "clip": c.id, "mode": isStart ? "trim_start" : "trim_end",
-                             "delta": isStart ? at - c.offset : at - (c.offset + c.duration), "magnet_range": 0])
+                        let cmd: [String: Any] = ["cmd": "drag_edit", "clip": c.id, "mode": isStart ? "trim_start" : "trim_end",
+                                                  "delta": isStart ? at - c.offset : at - (c.offset + c.duration), "magnet_range": 0]
+                        Task { await ContentView.trimAndPark(ed, cmd, start: isStart) }
                     } else { ed.lastMessage = "Put the skimmer or playhead inside a clip to trim it" }
                 case ("=", [.command]), ("+", [.command]), ("=", [.command, .shift]): ed.smoothZoom(to: ed.pxPerSec * 1.5)
                 case ("-", [.command]): ed.smoothZoom(to: ed.pxPerSec / 1.5)
