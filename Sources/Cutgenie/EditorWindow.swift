@@ -722,7 +722,9 @@ struct TimelineCanvas: View {
     @State private var fadeDrag: (id: String, out: Bool, value: Double)? = nil   // fade handle being dragged   // volume line / keyframe being dragged
     @State private var dupDrag = false
     @State private var selAnchor: String? = nil    // last clip clicked: ⇧-click selects everything from it to the clicked one
-    @State private var groupDt: Double? = nil      // moving several selected items (a group) together: how far, while dragging
+    @State private var groupDtRaw: Double? = nil   // moving several selected items (a group) together: how far, while dragging
+    @State private var groupBase: [Double] = []     // the timeline when the group was dropped: the offset applies only until it changes
+    var groupDt: Double? { groupBase.isEmpty || groupBase == editor.project.clips.map(\.offset) + (editor.project.audioClips ?? []).map(\.offset) + (editor.project.upperClips ?? []).map(\.offset) ? groupDtRaw : nil }
     @State private var snapX: Double? = nil            // snap line while an edge is stuck
     @State private var volStartY = 0.0                  // ⌥-drag: move a copy, leave the original
     @State private var trimHint: (x: Double, text: String)? = nil   // Trim tool: live position line + numbers
@@ -1203,7 +1205,8 @@ struct TimelineCanvas: View {
     /// apply an edit; the dragged item stays drawn where it was dropped until the timeline has the new positions (no jump back)
     func commit(_ cmd: [String: Any]) {
         TimelineCanvas.committing = true
-        Task { _ = await editor.handle(cmd); TimelineCanvas.shuffle = [:]; editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
+        if groupDtRaw != nil { groupBase = editor.project.clips.map(\.offset) + (editor.project.audioClips ?? []).map(\.offset) + (editor.project.upperClips ?? []).map(\.offset) }
+        Task { _ = await editor.handle(cmd); groupDtRaw = nil; groupBase = []; TimelineCanvas.shuffle = [:]; editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
     }
     nonisolated(unsafe) static var rightClick: ((CGPoint) -> NSMenu?)?
 
@@ -1697,7 +1700,7 @@ struct TimelineCanvas: View {
         let laneMove = s.mode == .move && linkedOnly && (
             (s.kind == "clip" && startRow == .video && panel.videoLaneAt(loc.y) != nil)
             || (s.kind == "vup" && ({ if case .video? = panel.rowAt(loc.y) { return true }; return false }() || (panel.videoLaneAt(loc.y).map { $0 != ownLane } ?? false))))
-        if laneMove { groupDt = nil }
+        if laneMove { groupDtRaw = nil }
         if s.mode == .move, !laneMove, !dupDrag, editor.tool == "select", editor.selection.count > 1, editor.selection.contains(s.id),
            ["clip", "vup", "gfx", "aud"].contains(s.kind) {
             // several items selected (a group, linked sound, select-to-the-right...): they all move together
@@ -1710,7 +1713,7 @@ struct TimelineCanvas: View {
                 + (editor.project.audioClips ?? []).filter { editor.selection.contains($0.id) }.map { $0.offset + $0.duration }
             let span = (ends.max() ?? first) - first
             let moved = max(0, first + dt)
-            groupDt = snapMove(moved, span, editor.selection) - first
+            groupDtRaw = snapMove(moved, span, editor.selection) - first
             return
         }
         switch s.kind {
@@ -1854,8 +1857,9 @@ struct TimelineCanvas: View {
         TimelineCanvas.committing = false
         dbLabel.text = nil
         defer {
-            session = nil; marquee = nil; trimHint = nil; dupDrag = false; snapX = nil; groupDt = nil
-            if !TimelineCanvas.committing { TimelineCanvas.shuffle = [:]; editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
+            session = nil; marquee = nil; trimHint = nil; dupDrag = false; snapX = nil
+            // while an edit is being applied, everything stays drawn where it was dropped (no flash back to the old place)
+            if !TimelineCanvas.committing { groupDtRaw = nil; TimelineCanvas.shuffle = [:]; editor.preview = nil; editor.overlayPreview = nil; audioPreview = nil; volDrag = nil; fadeDrag = nil; upPreview = nil }
         }
         if let g = groupDt {
             if abs(g * pps) >= 2 { commit(["cmd": "move_items", "delta": g]) }
