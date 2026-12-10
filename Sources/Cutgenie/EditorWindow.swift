@@ -722,6 +722,7 @@ struct TimelineCanvas: View {
     @State private var fadeDrag: (id: String, out: Bool, value: Double)? = nil   // fade handle being dragged   // volume line / keyframe being dragged
     @State private var dupDrag = false
     @State private var selAnchor: String? = nil    // last clip clicked: ⇧-click selects everything from it to the clicked one
+    @State private var glideTick = 0
     @State private var groupDtRaw: Double? = nil   // moving several selected items (a group) together: how far, while dragging
     @State private var groupBase: [Double] = []     // the timeline when the group was dropped: the offset applies only until it changes
     var groupDt: Double? { groupBase.isEmpty || groupBase == editor.project.clips.map(\.offset) + (editor.project.audioClips ?? []).map(\.offset) + (editor.project.upperClips ?? []).map(\.offset) ? groupDtRaw : nil }
@@ -749,6 +750,8 @@ struct TimelineCanvas: View {
         Canvas { ctx0, size in
             let drawStart = CACurrentMediaTime(); defer { DrawTiming.add(CACurrentMediaTime() - drawStart) }
             _ = wfTick      // redraw when waveforms / thumbnails arrive
+            _ = glideTick
+            defer { if Glide.running { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 120) { glideTick &+= 1 } } }
             // content is drawn in timeline coordinates, shifted by the scroll position; only what is visible is drawn
             let t0 = sx / pps, t1 = (sx + size.width) / pps
             var rctx = ctx0; rctx.translateBy(x: -sx, y: 0)
@@ -807,6 +810,8 @@ struct TimelineCanvas: View {
                     c.duration = max(0.04, raw.duration + ap.duration - a0.duration)
                 }
                 if let g = groupDt, ed.selection.contains(c.id) { c.offset += g }
+                // glides to its new place after an edit; while dragging, only clips making room (magnetic) glide, the rest follow the pointer
+                (c.offset, c.duration) = Glide.at(c.id, c.offset, c.duration, live: session != nil && TimelineCanvas.shuffle[c.id] == nil && !false)
                 if c.offset + c.duration < t0 || c.offset > t1 { continue }
                 let row: TimelinePanel.Row = (c.lane ?? 0) >= 1 ? .lane(c.lane!) : .video
                 let r = CGRect(x: x(c.offset), y: panel.rowY(row) + 2, width: max(2, x(c.duration) - 1), height: panel.height(row) - 4)
@@ -843,6 +848,8 @@ struct TimelineCanvas: View {
                 var c = (ed.preview?.id == raw.id ? ed.preview : nil) ?? raw
                 if ed.preview?.id != raw.id, let o = TimelineCanvas.shuffle[raw.id] { c.offset = o }   // magnetic move: others make room
                 if let g = groupDt, ed.selection.contains(c.id) { c.offset += g }
+                // glides to its new place after an edit; while dragging, only clips making room (magnetic) glide, the rest follow the pointer
+                (c.offset, c.duration) = Glide.at(c.id, c.offset, c.duration, live: session != nil && TimelineCanvas.shuffle[c.id] == nil && !false)
                 if c.offset + c.duration < t0 || c.offset > t1 { continue }
                 let path = assets[c.asset] ?? ""
                 let isVideo = !(path.hasSuffix(".wav") || path.hasSuffix(".mp3") || path.hasSuffix(".m4a"))
@@ -911,6 +918,8 @@ struct TimelineCanvas: View {
                 }
                 if let l = raw.link, let o = TimelineCanvas.shuffle[l], let v0 = ed.project.clips.first(where: { $0.id == l }) { a.offset = raw.offset + o - v0.offset }
                 if let g = groupDt, ed.selection.contains(a.id) { a.offset += g }
+                // glides to its new place after an edit; while dragging, only clips making room (magnetic) glide, the rest follow the pointer
+                (a.offset, a.duration) = Glide.at(a.id, a.offset, a.duration, live: session != nil && TimelineCanvas.shuffle[a.id] == nil && !(a.link.map { TimelineCanvas.shuffle[$0] != nil } ?? false))
                 if a.offset + a.duration < t0 || a.offset > t1 { continue }
                 let sel = ed.selection.contains(a.id)
                 let ar = CGRect(x: x(a.offset), y: panel.rowY(.alane(a.lane)) + 2, width: max(2, x(a.duration) - 1), height: panel.height(.alane(a.lane)) - 4)
@@ -2467,5 +2476,34 @@ struct ToolTipView: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
                 .fixedSize().offset(x: 38, y: tip.y - 10).allowsHitTesting(false)
         }
+    }
+}
+
+
+/// Final Cut-style glide: when an edit moves or resizes clips (delete, ripple trim, roll, gap closing, undo), and while
+/// clips make room in a magnetic drag, each slides from where it was drawn to its new place instead of jumping.
+/// Drawing only: the project already has the new times.
+enum Glide {
+    struct A { var fo: Double; var fd: Double; var t0: Double }
+    nonisolated(unsafe) static var drawn: [String: (Double, Double)] = [:]     // where each item was drawn last frame
+    nonisolated(unsafe) static var target: [String: (Double, Double)] = [:]    // where it should be
+    nonisolated(unsafe) static var anim: [String: A] = [:]
+    static let dur = 0.22
+    static var running: Bool { !anim.isEmpty }
+    static func at(_ id: String, _ o: Double, _ d: Double, live: Bool) -> (Double, Double) {
+        let now = CACurrentMediaTime()
+        if live { anim[id] = nil; target[id] = (o, d); drawn[id] = (o, d); return (o, d) }
+        if let t = target[id], abs(t.0 - o) > 0.0005 || abs(t.1 - d) > 0.0005, let w = drawn[id], abs(w.0 - o) < 600 {
+            anim[id] = A(fo: w.0, fd: w.1, t0: now)       // starts from where it is now, even mid-glide
+        }
+        target[id] = (o, d)
+        var r = (o, d)
+        if let a = anim[id] {
+            let x = min(1, (now - a.t0) / dur), e = 1 - pow(1 - x, 3)     // ease out
+            r = (a.fo + (o - a.fo) * e, a.fd + (d - a.fd) * e)
+            if x >= 1 { anim[id] = nil }
+        }
+        drawn[id] = r
+        return r
     }
 }

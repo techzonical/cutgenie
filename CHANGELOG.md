@@ -48,6 +48,8 @@
   right-click ▸ Size for small, medium, large, all tracks of that kind, or reset.
 - Magnetic timeline: V1 never keeps a gap. Any edit that would leave one (delete, move, trim, drop) closes it, and
   everything after moves up with it. Switch magnetic off (P) to leave gaps.
+- Timeline glide: after an edit (delete, ripple trim, roll, gap closing, undo) clips slide and resize smoothly into
+  their new place, and with magnetic on the clips making room while you drag glide into their slots, like Final Cut.
 - Magnetic on works like Final Cut: what sits on a V1 clip (V2+ clips, extra sound, graphics, titles, markers) moves
   with it when it moves. Magnetic off works like Premiere: a V1 clip goes exactly where you drop it and overwrites what's
   there.
