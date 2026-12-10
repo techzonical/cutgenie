@@ -1886,11 +1886,11 @@ public final class Editor: ObservableObject {
             let file = Editor.audioPresetsDir.appendingPathComponent(name + ".json")
             guard let preset = FileManager.default.fileExists(atPath: file.path) ? try JSONDecoder().decode(AudioChain.self, from: Data(contentsOf: file)) : AudioPresets.named(name)
             else { throw RenderError.message("No preset called \(name)") }
-            let add = str(c, "mode") == "add"
+            let add = str(c, "mode") == "add", off = str(c, "mode") == "remove"     // remove: take a stacked preset back off
             let tracks = (str(c, "tracks") ?? audioTrack).split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
             let before = project
             for t in tracks {
-                var ch = add ? AudioPresets.stack(chain(for: t), preset) : preset
+                var ch = off ? AudioPresets.remove(chain(for: t), preset) : add ? AudioPresets.stack(chain(for: t), preset) : preset
                 if t == "A1" { ch.targetLUFS = audioChain.targetLUFS }
                 storeChain(ch, track: t)
             }

@@ -141,3 +141,23 @@ public extension AudioChain {
         }
     }
 }
+
+public extension AudioPresets {
+    /// is preset p on this track (all its EQ bands there, its gate / compressor / limiter in place)?
+    static func isOn(_ c: AudioChain, _ p: AudioChain) -> Bool {
+        let bandsOn = p.eq.allSatisfy { b in c.eq.contains { $0.type == b.type && abs($0.freq - b.freq) < 0.5 && abs($0.gainDb - b.gainDb) < 0.05 && $0.enabled } }
+        return bandsOn && (!p.gate.enabled || c.gate == p.gate) && (!p.compressor.enabled || c.compressor == p.compressor)
+            && (!p.limiter.enabled || c.limiter == p.limiter)
+    }
+    /// takes preset p back off the track
+    static func remove(_ base: AudioChain, _ p: AudioChain) -> AudioChain {
+        var c = base
+        for b in p.eq { if let i = c.eq.firstIndex(where: { $0.type == b.type && abs($0.freq - b.freq) < 0.5 && abs($0.gainDb - b.gainDb) < 0.05 }) { c.eq.remove(at: i) } }
+        if p.gate.enabled && c.gate == p.gate { c.gate = GateParams() }
+        if p.compressor.enabled && c.compressor == p.compressor { c.compressor = CompressorParams() }
+        if p.limiter.enabled && c.limiter == p.limiter { c.limiter = LimiterParams() }
+        c.outputGainDb -= p.outputGainDb
+        if c.eq.isEmpty { c.eq = AudioChain.neutralBands }
+        return c
+    }
+}

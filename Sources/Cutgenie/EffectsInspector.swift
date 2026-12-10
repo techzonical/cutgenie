@@ -709,17 +709,24 @@ struct PipControls: View {
                         }
                     }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    QuickHeading("Start from")
-                    let _ = presetTick
-                    ChipRow(items: [
-                        ("Full frame", false, { layout { _ in } }),
-                        ("Corner box", false, { layout { $0.scale = 0.35; $0.position = [52, 28] } }),
-                        ("Rounded corner box", false, { layout { $0.scale = 0.35; $0.position = [52, -28]; $0.maskKind = "rect"; $0.mask = [0, 0, aspect * 100, 100, 8, 0]; $0.shadow = [0.5, 20, 10, 135] } }),
-                        ("Circle cam", false, { layout { $0.scale = 0.4; $0.position = [aspect * 50 - 20, -28]; $0.maskKind = "circle"; $0.mask = [0, 0, 70, 70, 0, 0] } }),
-                        ("Left half", false, { layout { $0.crop = [0.25, 0.25, 0, 0]; $0.position = [-44.4, 0] } }),
-                        ("Right half", false, { layout { $0.crop = [0.25, 0.25, 0, 0]; $0.position = [44.4, 0] } }),
-                    ] + Editor.clipPresetNames.map { n in (n, false, { Task { _ = await editor.handle(["cmd": "apply_clip_preset", "name": n, "ids": (editor.selection.isEmpty ? [id] : Array(editor.selection)).joined(separator: ",")]) } }) })
+                Spacer(minLength: 0)
+            }
+            QuickHeading("Layouts")
+            let _ = presetTick
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
+                Tile(title: "Full frame", icon: "rectangle") { layout { _ in } }
+                Tile(title: "Corner box", icon: "rectangle.inset.topright.filled") { layout { $0.scale = 0.35; $0.position = [52, 28] } }
+                Tile(title: "Rounded box", icon: "app") { layout { $0.scale = 0.35; $0.position = [52, -28]; $0.maskKind = "rect"; $0.mask = [0, 0, aspect * 100, 100, 8, 0]; $0.shadow = [0.5, 20, 10, 135] } }
+                Tile(title: "Circle cam", icon: "circle") { layout { $0.scale = 0.4; $0.position = [aspect * 50 - 20, -28]; $0.maskKind = "circle"; $0.mask = [0, 0, 70, 70, 0, 0] } }
+                Tile(title: "Left half", icon: "rectangle.lefthalf.filled") { layout { $0.crop = [0.25, 0.25, 0, 0]; $0.position = [-44.4, 0] } }
+                Tile(title: "Right half", icon: "rectangle.righthalf.filled") { layout { $0.crop = [0.25, 0.25, 0, 0]; $0.position = [44.4, 0] } }
+            }
+            if !Editor.clipPresetNames.isEmpty {
+                QuickHeading("Your presets")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
+                    ForEach(Editor.clipPresetNames, id: \.self) { n in
+                        Tile(title: n, icon: "star") { Task { _ = await editor.handle(["cmd": "apply_clip_preset", "name": n, "ids": (editor.selection.isEmpty ? [id] : Array(editor.selection)).joined(separator: ",")]) } }
+                    }
                 }
             }
         }
@@ -756,12 +763,11 @@ struct PipControls: View {
                     } label: { Label("Presets", systemImage: "rectangle.3.group").font(.caption) }
                     .menuStyle(.borderlessButton).fixedSize().foregroundStyle(.secondary).help("Layouts, and looks you saved: apply one to the selected clips")
                 }
-                quickPart(c, x)
-                AdvancedCards(key: "effects", cards: [("Transform", !(x.position == nil && x.scale == nil && x.rotation == nil && x.opacity == nil) || hasKeys(["position", "scale", "rotation", "opacity"]))]
+                PanelModes(key: "effects", cards: [("Transform", !(x.position == nil && x.scale == nil && x.rotation == nil && x.opacity == nil) || hasKeys(["position", "scale", "rotation", "opacity"]))]
                     + (editor.project.clips.contains(where: { $0.id == id }) ? [("Zoom", !(c.zoom ?? []).isEmpty), ("Slide aside", !(c.motion ?? []).isEmpty)] : [])
                     + (TimelineCanvas.clipKeyTimes(c).isEmpty ? [] : [("Keyframes", true)])
                     + [("Drop shadow", (x.shadow?.first ?? 0) > 0 || hasKeys(["shadow"])), ("Mask", x.maskKind != nil || hasKeys(["mask"])),
-                       ("Crop", (x.crop.map { $0.contains { $0 > 0 } } ?? false) || hasKeys(["crop"]))]) {
+                       ("Crop", (x.crop.map { $0.contains { $0 > 0 } } ?? false) || hasKeys(["crop"]))], quick: { quickPart(c, x) }) {
                     InspectorSection("Transform", key: "pip.transform", open: true, changed: !(x.position == nil && x.scale == nil && x.rotation == nil && x.opacity == nil) || hasKeys(["position", "scale", "rotation", "opacity"]),
                                      reset: { editor.liveUpper([id]) { x in x.position = nil; x.scale = nil; x.rotation = nil; x.opacity = nil
                                          for p in ["position", "scale", "rotation", "opacity"] { x.keys?[p] = nil } }; done() }) {

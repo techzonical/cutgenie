@@ -206,28 +206,70 @@ struct ColorInspector: View {
             ("Black and white", { $0.saturation = 0; $0.contrast = 1.1 }),
         ]
     }()
-    /// the simple part: plain sliders, Start from, copy / paste
+    @State private var thumbTick = 0
+    nonisolated(unsafe) static var previewCache: [String: CGImage] = [:]
+    /// the graded clip's picture (middle of the clip) for the look tiles
+    var thumb: (CGImage, String)? {
+        let _ = thumbTick
+        guard let c = editor.gradePrimary.flatMap({ editor.project.gradeClip($0) }),
+              let path = editor.project.assets.first(where: { $0.id == c.asset })?.path else { return nil }
+        let t = ((c.sourceIn + c.duration / 2) * 10).rounded() / 10
+        return Thumbs.shared.image(path, at: t).map { ($0, "\(path)#\(t)") }
+    }
+    func preview(_ name: String, _ f: (inout ColorParams) -> Void) -> CGImage? {
+        guard let (img, key) = thumb else { return nil }
+        let k = key + "|" + name
+        if let p = Self.previewCache[k] { return p }
+        var c = ColorParams(); f(&c)
+        let p = Renderer.lookPreview(img, c)
+        if Self.previewCache.count > 200 { Self.previewCache = [:] }
+        Self.previewCache[k] = p
+        return p
+    }
+    /// the quick part: sliders that show their effect in colour, looks as pictures of this clip, copy / paste
     var quickPart: some View {
         func b(_ get: @escaping (ColorParams) -> Double, _ neutral: Double, _ set: @escaping (inout ColorParams, Double) -> Void) -> Binding<Double> {
             Binding(get: { first.map(get) ?? neutral }, set: { v in live { set(&$0, v) } })
         }
-        return QuickBox {
-            QuickSlider(title: "Brightness", value: b({ $0.exposure }, 0, { $0.exposure = $1 }), range: -2...2, text: { String(format: "%+.2f", $0) }, neutral: 0, commit: commit)
-            QuickSlider(title: "Contrast", value: b({ $0.contrast }, 1, { $0.contrast = $1 }), range: 0.5...1.5, text: { String(format: "%+.0f", ($0 - 1) * 100) }, neutral: 1, commit: commit)
-            QuickSlider(title: "Color amount", value: b({ $0.saturation }, 1, { $0.saturation = $1 }), range: 0...2, text: { String(format: "%+.0f", ($0 - 1) * 100) }, neutral: 1, commit: commit)
-            QuickSlider(title: "Warmth", value: b({ $0.temperature }, 6500, { $0.temperature = $1 }), range: 4000...9000, text: { String(format: "%+.0f", ($0 - 6500) / 25) },
-                        help: "Left: cooler (blue). Right: warmer (orange)", neutral: 6500, commit: commit)
-            QuickSlider(title: "Green / pink", value: b({ $0.tint ?? 0 }, 0, { $0.tint = $1 }), range: -60...60, text: { String(format: "%+.0f", $0) }, neutral: 0, commit: commit)
-            QuickHeading("Start from")
-            let looks = Editor.savedLooks()
-            ChipRow(items: ColorInspector.startLooks.map { l in (l.0, false, { live { c in c = ColorParams(luts: c.luts); l.1(&c) }; commit() }) }
-                    + looks.map { l in (l, false, { run(["cmd": "apply_look", "name": l]) }) })
-            HStack(spacing: 10) {
-                Button("Copy grade") { run(["cmd": "copy_grade"]) }
-                Button("Paste to selected") { run(["cmd": "paste_grade"]) }.disabled(editor.gradeClipboard == nil)
+        let cols = [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)]
+        let looks = Editor.savedLooks()
+        return VStack(alignment: .leading, spacing: 10) {
+            QuickBox {
+                QuickSlider(title: "Brightness", value: b({ $0.exposure }, 0, { $0.exposure = $1 }), range: -2...2, text: { String(format: "%+.2f", $0) },
+                            neutral: 0, gradient: [Color(white: 0.05), Color(white: 0.95)], commit: commit)
+                QuickSlider(title: "Contrast", value: b({ $0.contrast }, 1, { $0.contrast = $1 }), range: 0.5...1.5, text: { String(format: "%+.0f", ($0 - 1) * 100) },
+                            neutral: 1, gradient: [Color(white: 0.45), Color(white: 0.55), .black, .white], commit: commit)
+                QuickSlider(title: "Color amount", value: b({ $0.saturation }, 1, { $0.saturation = $1 }), range: 0...2, text: { String(format: "%+.0f", ($0 - 1) * 100) },
+                            neutral: 1, gradient: [Color(white: 0.5), Color(red: 0.75, green: 0.45, blue: 0.4), Color(red: 0.95, green: 0.25, blue: 0.2)], commit: commit)
+                QuickSlider(title: "Warmth", value: b({ $0.temperature }, 6500, { $0.temperature = $1 }), range: 4000...9000, text: { String(format: "%+.0f", ($0 - 6500) / 25) },
+                            help: "Left: cooler (blue). Right: warmer (orange)", neutral: 6500,
+                            gradient: [Color(red: 0.25, green: 0.5, blue: 0.95), Color(white: 0.85), Color(red: 0.97, green: 0.6, blue: 0.2)], commit: commit)
+                QuickSlider(title: "Green / pink", value: b({ $0.tint ?? 0 }, 0, { $0.tint = $1 }), range: -60...60, text: { String(format: "%+.0f", $0) },
+                            neutral: 0, gradient: [Color(red: 0.25, green: 0.75, blue: 0.35), Color(white: 0.85), Color(red: 0.9, green: 0.35, blue: 0.75)], commit: commit)
+            }
+            QuickHeading("Looks")
+            LazyVGrid(columns: cols, spacing: 5) {
+                ForEach(ColorInspector.startLooks, id: \.0) { l in
+                    Tile(title: l.0, picture: preview(l.0, l.1)) { live { c in c = ColorParams(luts: c.luts); l.1(&c) }; commit() }
+                        .help("Start from the \(l.0.lowercased()) look (your LUTs stay)")
+                }
+                Tile(title: "Save…", icon: "plus") {
+                    if let name = askName("Save look", "Name for this look (sliders, wheels and LUTs):") { run(["cmd": "save_look", "name": name]) }
+                }.help("Save this grade as one of your looks")
+            }
+            if !looks.isEmpty {
+                QuickHeading("Your looks")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
+                    ForEach(looks, id: \.self) { l in Tile(title: l, icon: "swatchpalette") { run(["cmd": "apply_look", "name": l]) }.help("Apply your look \(l)") }
+                }
+            }
+            HStack(spacing: 12) {
+                Button { run(["cmd": "copy_grade"]) } label: { Label("Copy grade", systemImage: "doc.on.doc") }
+                Button { run(["cmd": "paste_grade"]) } label: { Label("Paste to selected", systemImage: "doc.on.clipboard") }.disabled(editor.gradeClipboard == nil)
                 Spacer()
-            }.buttonStyle(.borderless).font(.caption).padding(.top, 2)
+            }.buttonStyle(.borderless).font(.caption)
         }
+        .onReceive(NotificationCenter.default.publisher(for: Thumbs.readyNote)) { _ in thumbTick += 1 }
     }
 
     func resetAll() {
@@ -245,30 +287,21 @@ struct ColorInspector: View {
     var inputChanged: Bool { first?.sourceSpace != nil || first?.luts?.contains { $0.slot == "input" } == true }
     var lookChanged: Bool { first?.luts?.contains { $0.slot != "input" } == true }
 
-    /// the clip being graded: file name and track
+    /// the clip being graded, in one thin line; "All clips of this file" switch on the right
     var targetCard: some View {
         let sel = editor.gradeClipID ?? ""
         let adj = editor.project.overlays?.first { $0.id == sel && $0.adjust != nil }
         let clip = editor.gradePrimary.flatMap { editor.project.gradeClip($0) }
         let file = clip.flatMap { c in editor.project.assets.first { $0.id == c.asset }?.path }.map { ($0 as NSString).lastPathComponent }
         let track = adj.map { "V\($0.lane + 1)" } ?? editor.project.upperClips?.first(where: { $0.id == sel }).map { "V\(($0.lane ?? 1) + 1)" } ?? "V1"
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: adj != nil ? "circle.lefthalf.filled" : "film").foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(adj != nil ? "Adjustment layer" : (file ?? sel)).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                    Text(adj != nil ? "Grades everything below it on \(track)" : (targets.count > 1 ? "\(track) · and \(targets.count - 1) more from this file" : track))
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
+        let more = targets.count > 1 ? " +\(targets.count - 1)" : ""
+        return TargetStrip(icon: adj != nil ? "circle.lefthalf.filled" : "film",
+                           text: adj != nil ? "Adjustment layer · \(track)" : "\(file ?? sel) · \(track)\(more)") {
             if adj == nil {
-                Toggle("All clips from this file", isOn: $editor.gradeAllSameMedia).toggleStyle(.switch).controlSize(.mini).font(.caption)
-                    .help("On: changes go to every clip that uses the same video file")
+                Text("All clips of this file").font(.caption2).foregroundStyle(.secondary)
+                Toggle("", isOn: $editor.gradeAllSameMedia).toggleStyle(.switch).controlSize(.mini).labelsHidden()
             }
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
+        }.help(adj != nil ? "Grades everything below it on \(track)" : "On: changes go to every clip that uses the same video file")
     }
 
     func row<V: View>(_ title: String, @ViewBuilder _ v: () -> V) -> some View {
@@ -290,9 +323,8 @@ struct ColorInspector: View {
                 } else {
                     targetCard
 
-                    quickPart
-                    AdvancedCards(key: "color", cards: [("Basic", basicChanged), ("Color wheels", wheelsChanged), ("Input", inputChanged),
-                                                        ("Look LUTs", lookChanged), ("Project colour", false), ("Viewer", false)]) {
+                    PanelModes(key: "color", cards: [("Basic", basicChanged), ("Color wheels", wheelsChanged), ("Input", inputChanged),
+                                                        ("Look LUTs", lookChanged), ("Project colour", false), ("Viewer", false)], quick: { quickPart }) {
                         InspectorSection("Input", key: "input", open: true, changed: inputChanged,
                                          help: "Converts the camera picture first (e.g. HLG → Rec. 709), before any grading",
                                          reset: { live { c in c.sourceSpace = nil; c.luts?.removeAll { $0.slot == "input" } }; commit() }) {

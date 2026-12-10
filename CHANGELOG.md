@@ -29,14 +29,15 @@
   under voice, noise gate, podcast compression, punchy YouTube voice, loudness-safe limiter...). Audio ▸ Presets ▸ Add
   stacks them on the track's own effects, so several can be combined; Clear all effects starts again
   (`apply_audio_preset mode=add`, `clear_audio_effects`).
-- New Effects, Color and Audio panels. Each starts with a few plain-word sliders and "Start from" buttons; every
-  setting is still there under Advanced, a row of cards that shows one section at a time.
-  - Effects: Size, Round corners, Shadow, See-through, a 3×3 grid to place the clip, and layouts such as Corner box
-    and Circle cam.
-  - Color: Brightness, Contrast, Color amount, Warmth, Green/pink, seven starting looks (Natural, Warm, Cool, Punchy,
-    Soft, Teal-orange, Black and white), and Copy grade / Paste to selected.
-  - Audio: Clarity, Warmth, Bass, Even level, Less noise, Volume and Safe peaks. Each one drives the real EQ,
-    compressor, gate and limiter settings, so Advanced shows what it did.
+- New Effects, Color and Audio panels. A Quick / Full controls switch sits at the top of each: Quick has plain sliders
+  and tiles, and Full controls has every setting, one section at a time, picked from a column of icons on the left.
+  - Color: sliders that show their effect in colour (dark to light, blue to orange...), looks as small pictures of
+    your clip, your own looks in their own row, and the clip and "All clips of this file" in one thin line.
+  - Audio: Clarity, Warmth, Bass, Even level, Less noise, Volume and Safe peaks drive the real EQ, compressor, gate and
+    limiter. Sound tiles light up when they're on; tap again to take one off.
+  - Effects: Size, Round corners, Shadow, See-through, a click-to-place grid, and layout tiles.
+- Track resizing is smooth: only the timeline redraws while you drag.
+- V1 can be moved like the other video tracks: drag its name, or right-click ▸ Move track up.
 
 ## 26.1.3 (9 December 2026)
 

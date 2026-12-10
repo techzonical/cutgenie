@@ -1030,3 +1030,13 @@ final class UpperXfStore: @unchecked Sendable {
     func get(_ id: String) -> ClipXf? { lock.lock(); defer { lock.unlock() }; return d[id] }
     func set(_ id: String, _ x: ClipXf?) { lock.lock(); d[id] = x; lock.unlock() }
 }
+
+public extension Renderer {
+    /// a small picture of `c` applied to a thumbnail (the look tiles in the Color panel); LUTs are left out
+    static func lookPreview(_ cg: CGImage, _ c: ColorParams, wheelScale: Double = 0.32) -> CGImage? {
+        let ctx = previewContext
+        let out = applyColor(CIImage(cgImage: cg), c, auto: "rec709", out: "rec709", toneMap: "soft", wheelScale: wheelScale, wheelShape: (0.25, 0.8), luts: [])
+        return ctx.createCGImage(out, from: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+    }
+    nonisolated(unsafe) private static let previewContext = CIContext(options: [.cacheIntermediates: false])
+}
