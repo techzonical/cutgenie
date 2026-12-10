@@ -1166,6 +1166,21 @@ public final class Editor: ObservableObject {
     }
 
     /// moves the sound linked to a V2+ clip by d seconds (onto a free audio track if its own is taken there)
+    /// a V1 clip was trimmed (old -> its new state in p): its linked sound recording takes the same trim, so picture and
+    /// sound stay in sync (it was left as it was, and came apart from the picture)
+    func trimLinked(_ p: inout Project, old: Clip) {
+        guard let nx = p.clips.first(where: { $0.id == old.id }), var ac = p.audioClips else { return }
+        let ds = (nx.sourceIn - old.sourceIn) / max(old.sp, 0.0001)        // timeline seconds taken off (+) or added (-) at the start
+        let dd = nx.duration - old.duration
+        for k in ac.indices where ac[k].link == old.id {
+            let rel = ac[k].offset - old.offset
+            ac[k].offset = max(0, nx.offset + rel)
+            ac[k].sourceIn = max(0, ac[k].sourceIn + ds)
+            ac[k].duration = max(frame, ac[k].duration + dd)
+            ac[k].keys = ac[k].keys?.map { VolKey(t: $0.t - ds, db: $0.db) }
+        }
+        p.audioClips = ac
+    }
     func followLinked(_ p: inout Project, _ id: String, offsetBy d: Double) {
         guard d != 0, var ac = p.audioClips else { return }
         for k in ac.indices where ac[k].link == id {
@@ -2064,7 +2079,9 @@ public final class Editor: ObservableObject {
                 } else if edge == "end" {
                     k.duration = to - k.offset
                 } else { throw RenderError.message("edge must be start or end") }
+                let old = p.clips[i]
                 p.clips[i] = k
+                self.trimLinked(&p, old: old)
             }
             return ["clip": project.clips[i].id, "offset": project.clips[i].offset, "duration": project.clips[i].duration]
         case "move":
@@ -2108,7 +2125,7 @@ public final class Editor: ObservableObject {
                 switch m {
                 case .trimEnd:
                     let r = isolated(.trimEnd, old, delta: delta, magnetRange: mr)
-                    try await mutate { p in p.clips[i] = r; self.rippleAfter(&p, from: end, by: r.duration - old.duration, except: old.id) }
+                    try await mutate { p in p.clips[i] = r; self.rippleAfter(&p, from: end, by: r.duration - old.duration, except: old.id); self.trimLinked(&p, old: old) }
                 case .trimStart:
                     let r = isolated(.trimStart, old, delta: delta, magnetRange: mr)
                     let d = r.offset - old.offset
@@ -2117,6 +2134,7 @@ public final class Editor: ObservableObject {
                         p.clips[i] = n
                         self.shiftConnected(&p, clip: old.id, by: -d)
                         self.rippleAfter(&p, from: end, by: -d, except: old.id)
+                        self.trimLinked(&p, old: old)
                     }
                 case .move:
                     // take the clip out, drop it where it lands (before the first clip whose middle is after the drop point), close all gaps
@@ -2139,7 +2157,7 @@ public final class Editor: ObservableObject {
                 return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn, "magnetic": true]
             }
             let r = try need(dragResult(m, clip: project.clips[i].id, delta: delta, magnetRange: mr), "clip")
-            try await mutate { p in self.shiftConnected(&p, clip: r.id, by: r.offset - p.clips[i].offset); p.clips[i] = r }
+            try await mutate { p in let old = p.clips[i]; self.shiftConnected(&p, clip: r.id, by: r.offset - old.offset); p.clips[i] = r; if m != .move { self.trimLinked(&p, old: old) } }
             return ["clip": r.id, "offset": r.offset, "duration": r.duration, "source_in": r.sourceIn]
         case "import_fcpxml":
             // path=<.fcpxmld or .fcpxml> out=<project.cutgenie.json to write>. Read-only on the Final Cut project.

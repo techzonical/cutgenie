@@ -36,6 +36,8 @@
   - Audio: Clarity, Warmth, Bass, Even level, Less noise, Volume and Safe peaks drive the real EQ, compressor, gate and
     limiter. Sound tiles light up when they're on; tap again to take one off.
   - Effects: Size, Round corners, Shadow, See-through, a click-to-place grid, and layout tiles.
+- Fixed: trimming a V1 clip left its linked sound recording (a separate WAV) as it was, so picture and sound came
+  apart. The linked sound now takes the same trim at either end.
 - Track resizing is smooth: only the timeline redraws while you drag.
 - V1 can be moved like the other video tracks: drag its name, or right-click ▸ Move track up.
 
