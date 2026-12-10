@@ -586,7 +586,7 @@ struct TimelinePanel: View {
             mainColumn
         }
         .coordinateSpace(name: "toolstrip")
-        .overlay(alignment: .topLeading) { ToolTipView() }
+        .overlay(alignment: .topLeading) { ToolTipView().zIndex(100) }
     }
     var mainColumn: some View {
         VStack(spacing: 0) {
@@ -2454,15 +2454,18 @@ final class ToolTip: ObservableObject {
 struct InstantTip: ViewModifier {
     let text: String
     var strip = false
+    @State private var midY = 0.0
     @ViewBuilder func body(content: Content) -> some View {
         if !strip { content.help(text) } else {
-        content.background(GeometryReader { g in
-            Color.clear.onHover { h in
+        // the hover is watched on the button itself (a layer behind it never got the mouse); its place comes from behind
+        content
+            .background(GeometryReader { g in Color.clear.onAppear { midY = g.frame(in: .named("toolstrip")).midY }
+                .onChange(of: g.frame(in: .named("toolstrip")).midY) { _, y in midY = y } })
+            .onHover { h in
                 let t = ToolTip.shared
-                if h { t.y = g.frame(in: .named("toolstrip")).midY; t.text = text } else if t.text == text { t.text = "" }
+                if h { t.y = midY; t.text = text } else if t.text == text { t.text = "" }
             }
-        })
-        .accessibilityLabel(text)
+            .accessibilityLabel(text)
         }
     }
 }
