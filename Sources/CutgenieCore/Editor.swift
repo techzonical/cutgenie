@@ -2742,6 +2742,11 @@ public final class Editor: ObservableObject {
             guard let first = starts.min() else { throw RenderError.message("Select something to move.") }
             d = max(d, -first)
             guard abs(d) > 0.0001 else { return ["moved": 0] }
+            if !magnetic, v1.count == 1, ups.isEmpty, ovs.allSatisfy({ $0.connectedTo == v1[0].id }),
+               aus.allSatisfy({ $0.link == v1[0].id }), ids.subtracting(v1ids).allSatisfy({ id in aus.contains { $0.id == id } }) {
+                // one V1 clip with its own sound (magnetic off): Premiere's move, dropped over whatever is there
+                return try await run("drag_edit", ["clip": v1[0].id, "mode": "move", "delta": d, "magnetic": false])
+            }
             func hit(_ a: Double, _ ad: Double, _ b: Double, _ bd: Double) -> Bool { a < b + bd - 0.001 && b < a + ad - 0.001 }
             let ovIds = Set(ovs.map { $0.id }), auIds = Set(aus.map { $0.id })
             for x in v1 where project.clips.contains(where: { !v1ids.contains($0.id) && hit(x.offset + d, x.duration, $0.offset, $0.duration) }) {

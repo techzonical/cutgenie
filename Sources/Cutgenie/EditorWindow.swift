@@ -835,7 +835,9 @@ struct TimelineCanvas: View {
             }
             // video + audio clips
             let vy = panel.rowY(.video), ay = panel.rowY(.audio)
-            for raw in ed.project.clips {
+            // the clip being dragged is drawn last, over the clip it passes (no flicker as it crosses)
+            let moving = { (c: Clip) in ed.preview?.id == c.id || (groupDt != nil && ed.selection.contains(c.id)) }
+            for raw in ed.project.clips.filter({ !moving($0) }) + ed.project.clips.filter(moving) {
                 var c = (ed.preview?.id == raw.id ? ed.preview : nil) ?? raw
                 if ed.preview?.id != raw.id, let o = TimelineCanvas.shuffle[raw.id] { c.offset = o }   // magnetic move: others make room
                 if let g = groupDt, ed.selection.contains(c.id) { c.offset += g }
