@@ -1609,8 +1609,16 @@ struct TimelineCanvas: View {
                 if nearEnd || nearStart {
                     let at = nearEnd ? c.offset + c.duration : c.offset
                     let cs = editor.project.clips, f = editor.frameLength * 0.6
-                    if cs.contains(where: { abs($0.offset + $0.duration - at) < f }) && cs.contains(where: { abs($0.offset - at) < f }) {
+                    // magnetic timeline: a ripple trim of the edge you grabbed (the clips after it close up or make room, like
+                    // Premiere's ripple edit); ⇧, or magnetic off: roll the cut between the two clips (total length stays)
+                    let roll = !editor.magnetic || mods.contains(.shift)
+                    if roll && cs.contains(where: { abs($0.offset + $0.duration - at) < f }) && cs.contains(where: { abs($0.offset - at) < f }) {
                         s = ("roll", String(at), nil, st.x)
+                    } else if !roll {
+                        // grab the clip whose edge is under the pointer: its end if the pointer is on the left of the cut
+                        if ts < at, let a = cs.first(where: { abs($0.offset + $0.duration - at) < f }) { s = ("clip", a.id, .trimEnd, st.x) }
+                        else if let b = cs.first(where: { abs($0.offset - at) < f }) { s = ("clip", b.id, .trimStart, st.x) }
+                        else { s = ("clip", c.id, nearEnd ? .trimEnd : .trimStart, st.x) }
                     }
                 } else { s = (mods.contains(.option) ? "slide" : "slip", c.id, nil, st.x) }
                 if !s.kind.hasPrefix("clip") { editor.selection = [c.id]; editor.selectedClip = c.id }
