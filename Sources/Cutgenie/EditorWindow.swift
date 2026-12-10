@@ -74,10 +74,27 @@ struct ContentView: View {
     /// after trimming a start to the playhead, the playhead goes to the clip's new start (with the magnet on the timeline
     /// moved left, so it would otherwise sit later in the video than the frame you chose), like Final Cut
     static func trimAndPark(_ ed: Editor, _ cmd: [String: Any], start: Bool) async {
-        let r = await ed.handle(cmd)
-        if start, r["ok"] as? Bool == true, let o = r["offset"] as? Double, abs(o - ed.playhead) > 0.0001 {
-            ed.playhead = o; _ = await ed.handle(["cmd": "seek", "time": o])
+        let from = ed.playhead
+        if start, ed.magnetic, let id = cmd["clip"] as? String, let c = ed.project.clips.first(where: { $0.id == id }) {
+            // Final Cut look: what's left of the playhead goes, and the part you keep slides left from where it was
+            // (not the clip's end shrinking): it and its linked sound glide in from the playhead
+            let cut = from - c.offset
+            Glide.hint[id] = from
+            for a in ed.project.audioClips ?? [] where a.link == id { Glide.hint[a.id] = a.offset + cut }
         }
+        let r = await ed.handle(cmd)
+        if start, r["ok"] as? Bool == true, let o = r["offset"] as? Double, abs(o - from) > 0.0001 {
+            // the playhead rides along with the clip to its new start
+            let t0 = CACurrentMediaTime()
+            while true {
+                let x = min(1, (CACurrentMediaTime() - t0) / Glide.dur), e = 1 - pow(1 - x, 3)
+                ed.playhead = from + (o - from) * e
+                if x >= 1 { break }
+                try? await Task.sleep(nanoseconds: 8_000_000)
+            }
+            _ = await ed.handle(["cmd": "seek", "time": o])
+        }
+        Glide.hint = [:]
     }
     func speedLabel(_ s: Double) -> String { (s == s.rounded() ? String(Int(s)) : String(format: "%g", s)) + "×" }
     func shuttle(_ dir: Int) {   // Final Cut J / K / L
@@ -2508,13 +2525,15 @@ enum Glide {
     nonisolated(unsafe) static var drawn: [String: (Double, Double)] = [:]     // where each item was drawn last frame
     nonisolated(unsafe) static var target: [String: (Double, Double)] = [:]    // where it should be
     nonisolated(unsafe) static var anim: [String: A] = [:]
+    nonisolated(unsafe) static var hint: [String: Double] = [:]     // where an item should glide in from, if not where it was drawn
     static let dur = 0.22
     static var running: Bool { !anim.isEmpty }
     static func at(_ id: String, _ o: Double, _ d: Double, live: Bool) -> (Double, Double) {
         let now = CACurrentMediaTime()
         if live { anim[id] = nil; target[id] = (o, d); drawn[id] = (o, d); return (o, d) }
         if let t = target[id], abs(t.0 - o) > 0.0005 || abs(t.1 - d) > 0.0005, let w = drawn[id], abs(w.0 - o) < 600 {
-            anim[id] = A(fo: w.0, fd: w.1, t0: now)       // starts from where it is now, even mid-glide
+            if let h = hint.removeValue(forKey: id) { anim[id] = A(fo: h, fd: d, t0: now) }   // e.g. trim start: kept part slides in
+            else { anim[id] = A(fo: w.0, fd: w.1, t0: now) }       // starts from where it is now, even mid-glide
         }
         target[id] = (o, d)
         var r = (o, d)
