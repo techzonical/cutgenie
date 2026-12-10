@@ -7,8 +7,8 @@ order: 8
 
 # The tools
 
-The narrow column on the left of the timeline holds the **tools**. The chosen tool is highlighted. Each one has a
-single-letter key.
+The narrow column on the left of the timeline holds the **tools**. The chosen tool is highlighted. Point at any button
+to see its name.
 
 ![The tool column](../images/02-interface/window-tour.png)
 
@@ -18,7 +18,7 @@ single-letter key.
 |---|---|---|
 | Select | **A** | Click to select, drag to move. The normal tool. |
 | Blade | **B** | Click a clip to cut it in two there. |
-| Trim | **T** | Drag where two clips meet to change both at once. |
+| Trim | **T** | Drag an edge or a cut. With the magnet on, the clips after it follow (**⇧** rolls the cut instead). Drag inside a clip to slip it, **⌥**-drag to slide it. |
 | Pen | **P** | Click a sound clip's volume line to add volume points. |
 | Zoom | **Z** | Click to zoom in on the timeline. |
 | Hand | **H** | Drag to scroll around the timeline. |
@@ -27,14 +27,22 @@ single-letter key.
 
 | Switch | Key | What it does |
 |---|---|---|
-| Magnetic timeline | **⌥P** | Clips on V1 close up gaps automatically. |
-| Snapping | **N** | Clips jump neatly to edges and the playhead. |
+| Magnetic timeline | **⌥P** | On: works like Final Cut, with no gaps on V1. Off: works like Premiere. See [Magnetic or free](../05-editing-basics/02-magnetic-timeline.mdx). |
+| Snapping | **N** | Clips jump neatly to edges, titles and the playhead. |
 | Skimming | **S** | Moving the pointer over the timeline previews that spot. |
 
-**Quick actions** further down: cut at playhead (**⌘B**), trim start/end to the playhead (**⌥[** / **⌥]**),
-delete (**⌫**), delete and leave a gap (**⇧⌫**), undo (**⌘Z**) and redo (**⇧⌘Z**).
+**Buttons further down**
 
-Point at any button for a second to see its name and key.
+| Button | Key | What it does |
+|---|---|---|
+| Trim start to playhead | **⌥[** | Cuts off the part of the clip before the playhead. |
+| Trim end to playhead | **⌥]** | Cuts off the part after the playhead. |
+| Delete | **⌫** | Deletes the selection. With the magnet on the space closes; with it off a gap stays. |
+| Undo / Redo | **⌘Z** / **⇧⌘Z** | Takes back an edit, or does it again. |
+
+The trim buttons use the selected clip if the playhead is on it, otherwise the clip under the playhead.
+
+Two actions are keys only: **⌘B** cuts at the playhead, and **⇧⌫** deletes and always leaves a gap.
 
 ## Next
 

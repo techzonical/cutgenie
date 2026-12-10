@@ -22,8 +22,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>com.techzonical.cutgenie</string>
 <key>CFBundleExecutable</key><string>Cutgenie</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>26.1.3</string>
-<key>CFBundleShortVersionString</key><string>26.1.3</string>
+<key>CFBundleVersion</key><string>26.2.0</string>
+<key>CFBundleShortVersionString</key><string>26.2.0</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleIconFile</key><string>AppIcon</string>

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (26.2)
+## 26.2.0 (10 December 2026)
 
 - Fixed: the level meter showed nothing when the sound was a separate recording on A1 (camera sound removed). Every
   sound track now adds to the meter.
