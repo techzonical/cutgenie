@@ -405,8 +405,10 @@ struct InspectorSection<Content: View>: View {
     var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(shown ? 90 : 0))
+                if focus == nil {      // inside an Advanced card the card picks the section, so no fold arrow
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(shown ? 90 : 0))
+                }
                 Image(systemName: SectionIcon.symbol(title)).font(.system(size: 11)).foregroundStyle(changed ? Brand.accent : .secondary).frame(width: 16)
                 Text(title).font(.system(size: 12, weight: .semibold))
                 if changed { Circle().fill(Brand.accent).frame(width: 6, height: 6).help("Changed") }
@@ -421,7 +423,7 @@ struct InspectorSection<Content: View>: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .contentShape(Rectangle())
-            .onTapGesture { withAnimation(.easeInOut(duration: 0.18)) { isOpen.toggle() } }
+            .onTapGesture { if focus == nil { withAnimation(.easeInOut(duration: 0.18)) { isOpen.toggle() } } }
             .help(help ?? "")
             if shown {
                 VStack(alignment: .leading, spacing: 8) { content() }

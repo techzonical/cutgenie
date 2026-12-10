@@ -309,7 +309,7 @@ struct TimelinePanel: View {
     @State private var resizeStart: (String, Double)? = nil
     @State private var trackDrag: String? = nil          // track whose name is being dragged to move it
     @State private var trackDrop: String? = nil          // the track it would take the place of
-    func movable(_ n: String) -> Bool { (Int(n.dropFirst()) ?? 1) >= 2 }      // V1 and A1 stay where they are
+    func movable(_ n: String) -> Bool { n.first == "V" || (Int(n.dropFirst()) ?? 1) >= 2 }      // every video track moves; A1 stays first
     @State private var resizeOrigin: CGPoint? = nil        // where the current resize drag started (tells a new drag from an old one)
     @State private var resizeHover: String? = nil          // track edge under the pointer ("V2 top"): drawn as a line
     @State private var monitor: Any?
@@ -319,6 +319,9 @@ struct TimelinePanel: View {
     enum Row: Hashable { case lane(Int), video, audio, alane(Int) }
     // the track list and each track's top are worked out once per change, not once per drawn clip (500+ per redraw)
     nonisolated(unsafe) static var layoutMemo: (key: [Double], rows: [Row], ys: [Row: Double], hs: [Row: Double])?
+    // a track being resized: its height lives here during the drag (only the timeline redraws), and goes into the project at the end
+    nonisolated(unsafe) static var liveHeights: [String: Double] = [:]
+    @State private var resizeTick = 0
     var layoutKey: [Double] {
         let p = editor.project
         var k: [Double] = [Double(p.overlays?.count ?? 0), Double(p.upperClips?.count ?? 0), Double(p.audioClips?.count ?? 0),
@@ -329,6 +332,8 @@ struct TimelinePanel: View {
         for x in p.audioClips ?? [] { b += Double(x.lane * 31) }
         k += [a, b]
         for (n, h) in (p.trackHeights ?? [:]).sorted(by: { $0.key < $1.key }) { k += [Double(n.hashValue % 100000), h] }
+        for (n, h) in Self.liveHeights.sorted(by: { $0.key < $1.key }) { k += [-1, Double(n.hashValue % 100000), h] }
+        k.append(Double(resizeTick))
         return k
     }
     func layout() -> (rows: [Row], ys: [Row: Double], hs: [Row: Double]) {
@@ -353,6 +358,7 @@ struct TimelinePanel: View {
     func name(_ r: Row) -> String { switch r { case .video: return "V1"; case .audio: return "A1"; case .alane(let n): return "A\(n)"; case .lane(let l): return videoName(l) } }
     func height(_ r: Row) -> Double { layout().hs[r] ?? computeHeight(r) }
     func computeHeight(_ r: Row) -> Double {
+        if let h = Self.liveHeights[name(r)] { return h }
         if let h = editor.project.trackHeights?[name(r)] { return h }
         switch r {
         case .video: return videoH
@@ -508,12 +514,18 @@ struct TimelinePanel: View {
                     }
                     if let st = resizeStart {
                         let before = height(r)
-                        editor.setTrackHeight(st.0, st.1 + (top ? -1 : 1) * v.translation.height)
+                        let h = max(14, min(260, (st.1 + (top ? -1 : 1) * v.translation.height).rounded()))
+                        guard Self.liveHeights[st.0] != h else { return }
+                        Self.liveHeights[st.0] = h; resizeTick += 1          // only the timeline redraws while dragging
                         // top edge: keep the track's bottom where it is, so it grows upward under the pointer
                         if top { editor.scrollY += height(r) - before; editor.clampScroll() }
                     }
                 }
-                .onEnded { _ in resizeStart = nil; resizeOrigin = nil; resizeHover = nil })
+                .onEnded { _ in
+                    if let st = resizeStart, let h = Self.liveHeights[st.0] { editor.setTrackHeight(st.0, h) }
+                    Self.liveHeights = [:]; resizeTick += 1
+                    resizeStart = nil; resizeOrigin = nil; resizeHover = nil
+                })
             .help("Drag to resize \(name)")
     }
 
@@ -578,7 +590,7 @@ struct TimelinePanel: View {
                     HStack(spacing: 0) {
                         labels.frame(width: labelW, height: vh, alignment: .top).clipped()
                         ZStack(alignment: .topLeading) {
-                            TimelineCanvas(editor: editor, vp: editor.viewport, dp: editor.dragPreview, panel: self, wfTick: wfTick)
+                            TimelineCanvas(editor: editor, vp: editor.viewport, dp: editor.dragPreview, panel: self, wfTick: wfTick &+ resizeTick &* 100_003)
                             PlayheadLayer(live: editor.live, pps: pps, height: vh, scrollX: editor.scrollX)
                         }
                         .frame(width: vw, height: vh, alignment: .topLeading).clipped()
@@ -2278,10 +2290,8 @@ struct TrackHeader: View, Equatable {
             let n = Int(name.dropFirst()) ?? 1
             if isVideo {
                 Button("New video track above") { run(["cmd": "add_track", "kind": "graphics", "above": name]) }
-                if n >= 2 {
-                    Button("Move track up") { run(["cmd": "move_track", "track": name, "to": "V\(n + 1)"]) }
-                    if n >= 3 { Button("Move track down") { run(["cmd": "move_track", "track": name, "to": "V\(n - 1)"]) } }
-                }
+                Button("Move track up") { run(["cmd": "move_track", "track": name, "to": "V\(n + 1)"]) }
+                if n >= 2 { Button("Move track down") { run(["cmd": "move_track", "track": name, "to": "V\(n - 1)"]) } }
             } else {
                 Button("New audio track below") { run(["cmd": "add_track", "kind": "audio", "above": name]) }
                 if n >= 2 {

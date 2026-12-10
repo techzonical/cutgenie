@@ -1408,7 +1408,17 @@ public final class Editor: ObservableObject {
         for (a, b) in map { names[name(a)] = name(b); if video { names[name(a) + " SOUND"] = name(b) + " SOUND" } }
         let dropped = drop.map { video ? [name($0), name($0) + " SOUND"] : [name($0)] } ?? []
         func rn(_ x: String) -> String { names[x] ?? x }
-        if video {
+        if video, map[0] != nil {
+            // V1 takes part: lane 0 = the main storyline (project.clips)
+            var main: [Clip] = [], upper: [Clip] = []
+            for var c in p.clips { let m = map[0]!; if m == 0 { main.append(c) } else { c.lane = m; upper.append(c) } }
+            for var c in p.upperClips ?? [] {
+                let l = c.lane ?? 1, m = map[l] ?? l
+                if m == 0 { c.lane = nil; main.append(c) } else { c.lane = m; upper.append(c) }
+            }
+            p.clips = main.sorted { $0.offset < $1.offset }; p.upperClips = upper.isEmpty ? nil : upper
+            if var o = p.overlays { for k in o.indices where o[k].lane >= 1 { if let m = map[o[k].lane] { o[k].lane = m } }; p.overlays = o }
+        } else if video {
             if var u = p.upperClips { for k in u.indices { if let m = map[u[k].lane ?? 1] { u[k].lane = m } }; p.upperClips = u }
             if var o = p.overlays { for k in o.indices where o[k].lane >= 1 { if let m = map[o[k].lane] { o[k].lane = m } }; p.overlays = o }
         } else if var a = p.audioClips { for k in a.indices { if let m = map[a[k].lane] { a[k].lane = m } }; p.audioClips = a }
@@ -3160,9 +3170,17 @@ public final class Editor: ObservableObject {
             // (clips, graphics, sound, height, hide / lock, track effects) takes that place; the tracks between shift over
             let (v, from) = try trackRef(try need(str(c, "track"), "track")), (v2, to) = try trackRef(try need(str(c, "to"), "to"))
             guard v == v2 else { throw RenderError.message("A video track can only move among video tracks, a sound track among sound tracks") }
-            let lo = v ? 1 : 2, hi = maxLane(project, video: v)
-            guard from >= lo, to >= lo, from <= hi, to <= hi else { throw RenderError.message(v ? "V1 is the main storyline and stays at the bottom; V2 and up can move" : "A1 is the main sound and stays first; A2 and up can move") }
+            // V1 can move too (like Premiere): its clips go up to that track, and the clips of the track that comes down
+            // to V1 become the main storyline. Graphics can't be on V1, so that track must hold only video clips.
+            let lo = v ? 0 : 2, hi = maxLane(project, video: v)
+            guard from >= lo, to >= lo, from <= hi, to <= hi else { throw RenderError.message(v ? "That video track doesn't exist" : "A1 is the main sound and stays first; A2 and up can move") }
             guard from != to else { return ["track": str(c, "track")!] }
+            if v && (from == 0 || to == 0) {
+                let down = from == 0 ? 1 : from        // the lane whose clips become V1
+                if (project.overlays ?? []).contains(where: { $0.lane == down }) {
+                    throw RenderError.message("\(trackName(true, down)) has titles or graphics, which can't go on V1 - move them to another track first")
+                }
+            }
             var order = Array(lo...hi); order.remove(at: from - lo); order.insert(from, at: to - lo)
             var map: [Int: Int] = [:]; for (k, l) in order.enumerated() { map[l] = lo + k }
             try await mutate { p in self.remapTracks(&p, video: v, map) }

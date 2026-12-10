@@ -21,6 +21,7 @@ project from them, starts a separate Cutgenie on port 7879 and checks the basics
   shadow    a picture-in-picture shadow can point any way: at 315° it falls up-left, not down-right
   presets   a clip's look (size, shadow) saved as a preset comes back when applied, and the preset can be deleted
   shapes    star and wipe masks: the star's tip shows and the gap between its points is hidden; a wipe keeps one side
+  v1move    dragging V1's name to V3: its clips go up, V2's come down to V1
   soundfx   A1 effects work on a separate recording on A1; two presets stack (bass +6 dB and a -1 dB limiter)
   gaps      close_gaps closes it in the project; a speed change keeps every clip on whole frames with no gap
   mask      a circle mask on V1 hides the corners, keyframes grow it, export matches the preview, HLG clips too
@@ -249,6 +250,9 @@ try:
     full = ctl("delete_track", "track=V2")
     dl = de.get("ok") is True and lanes3 == {"c2": 2, "c3": 1} and full.get("ok") is False
     check("tracks", mv and ins and dl, f"move {mv} {lanes}, insert {ins} {lanes2}, delete {dl} {lanes3}")
+    ctl("open", f"path={kp}"); v = ctl("move_track", "track=V1", "to=V3"); pj = ctl("get_project").get("project", {})
+    main = [c["id"] for c in pj.get("clips", [])]; up = {u["id"]: u.get("lane") for u in pj.get("upperClips", [])}
+    check("v1move", v.get("ok") is True and main == ["c2"] and up == {"c3": 1, "c1": 2}, f"V1 to V3: V1 now {main}, above {up}")
     sp = os.path.join(WORK, "shadow.cutgenie.json")
     json.dump({"version": 1, "name": "shadow", "titles": [], "assets": [{"id": "a", "path": a}, {"id": "w", "path": hlg}],
                "clips": [clip(1, "w", 0, 3, 0)], "upperClips": [dict(clip(2, "a", 0, 3, 0), lane=1)],
