@@ -29,6 +29,14 @@
   under voice, noise gate, podcast compression, punchy YouTube voice, loudness-safe limiter...). Audio ▸ Presets ▸ Add
   stacks them on the track's own effects, so several can be combined; Clear all effects starts again
   (`apply_audio_preset mode=add`, `clear_audio_effects`).
+- New Effects, Color and Audio panels. Each starts with a few plain-word sliders and "Start from" buttons; every
+  setting is still there under Advanced, a row of cards that shows one section at a time.
+  - Effects: Size, Round corners, Shadow, See-through, a 3×3 grid to place the clip, and layouts such as Corner box
+    and Circle cam.
+  - Color: Brightness, Contrast, Color amount, Warmth, Green/pink, seven starting looks (Natural, Warm, Cool, Punchy,
+    Soft, Teal-orange, Black and white), and Copy grade / Paste to selected.
+  - Audio: Clarity, Warmth, Bass, Even level, Less noise, Volume and Safe peaks. Each one drives the real EQ,
+    compressor, gate and limiter settings, so Advanced shows what it did.
 
 ## 26.1.3 (9 December 2026)
 

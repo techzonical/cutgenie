@@ -193,6 +193,43 @@ struct ColorInspector: View {
         Task { let r = await editor.handle(c); if let e = r["error"] as? String { NSSound.beep(); editor.lastMessage = e } }
     }
 
+    /// built-in starting looks (basic sliders and wheels; LUTs are kept)
+    static let startLooks: [(String, (inout ColorParams) -> Void)] = {
+        func wheel(_ h: Double, _ a: Double) -> WheelParams { var w = WheelParams(); w.hue = h; w.amount = a; return w }
+        return [
+            ("Natural", { _ in }),
+            ("Warm", { $0.temperature = 7300; $0.saturation = 1.05 }),
+            ("Cool", { $0.temperature = 5600 }),
+            ("Punchy", { $0.contrast = 1.15; $0.saturation = 1.2 }),
+            ("Soft", { $0.contrast = 0.88; $0.saturation = 0.92; $0.exposure = 0.1 }),
+            ("Teal-orange", { var w = Wheels(); w.shadows = wheel(190, 0.35); w.highlights = wheel(30, 0.3); $0.wheels = w; $0.contrast = 1.08; $0.saturation = 1.05 }),
+            ("Black and white", { $0.saturation = 0; $0.contrast = 1.1 }),
+        ]
+    }()
+    /// the simple part: plain sliders, Start from, copy / paste
+    var quickPart: some View {
+        func b(_ get: @escaping (ColorParams) -> Double, _ neutral: Double, _ set: @escaping (inout ColorParams, Double) -> Void) -> Binding<Double> {
+            Binding(get: { first.map(get) ?? neutral }, set: { v in live { set(&$0, v) } })
+        }
+        return QuickBox {
+            QuickSlider(title: "Brightness", value: b({ $0.exposure }, 0, { $0.exposure = $1 }), range: -2...2, text: { String(format: "%+.2f", $0) }, neutral: 0, commit: commit)
+            QuickSlider(title: "Contrast", value: b({ $0.contrast }, 1, { $0.contrast = $1 }), range: 0.5...1.5, text: { String(format: "%+.0f", ($0 - 1) * 100) }, neutral: 1, commit: commit)
+            QuickSlider(title: "Color amount", value: b({ $0.saturation }, 1, { $0.saturation = $1 }), range: 0...2, text: { String(format: "%+.0f", ($0 - 1) * 100) }, neutral: 1, commit: commit)
+            QuickSlider(title: "Warmth", value: b({ $0.temperature }, 6500, { $0.temperature = $1 }), range: 4000...9000, text: { String(format: "%+.0f", ($0 - 6500) / 25) },
+                        help: "Left: cooler (blue). Right: warmer (orange)", neutral: 6500, commit: commit)
+            QuickSlider(title: "Green / pink", value: b({ $0.tint ?? 0 }, 0, { $0.tint = $1 }), range: -60...60, text: { String(format: "%+.0f", $0) }, neutral: 0, commit: commit)
+            QuickHeading("Start from")
+            let looks = Editor.savedLooks()
+            ChipRow(items: ColorInspector.startLooks.map { l in (l.0, false, { live { c in c = ColorParams(luts: c.luts); l.1(&c) }; commit() }) }
+                    + looks.map { l in (l, false, { run(["cmd": "apply_look", "name": l]) }) })
+            HStack(spacing: 10) {
+                Button("Copy grade") { run(["cmd": "copy_grade"]) }
+                Button("Paste to selected") { run(["cmd": "paste_grade"]) }.disabled(editor.gradeClipboard == nil)
+                Spacer()
+            }.buttonStyle(.borderless).font(.caption).padding(.top, 2)
+        }
+    }
+
     func resetAll() {
         live { c in c = ColorParams(luts: c.luts) }
         commit()
@@ -253,76 +290,80 @@ struct ColorInspector: View {
                 } else {
                     targetCard
 
-                    InspectorSection("Input", key: "input", open: true, changed: inputChanged,
-                                     help: "Converts the camera picture first (e.g. HLG → Rec. 709), before any grading",
-                                     reset: { live { c in c.sourceSpace = nil; c.luts?.removeAll { $0.slot == "input" } }; commit() }) {
-                        lutRow("input", title: "Input LUT")
-                        row("Clip colour") {
-                            Picker("", selection: sourceSpace) {
-                                Text("Auto (from the file)").tag(""); ForEach(ColorSpaces.all, id: \.id) { Text($0.name).tag($0.id) }
-                            }.labelsHidden().pickerStyle(.menu)
+                    quickPart
+                    AdvancedCards(key: "color", cards: [("Basic", basicChanged), ("Color wheels", wheelsChanged), ("Input", inputChanged),
+                                                        ("Look LUTs", lookChanged), ("Project colour", false), ("Viewer", false)]) {
+                        InspectorSection("Input", key: "input", open: true, changed: inputChanged,
+                                         help: "Converts the camera picture first (e.g. HLG → Rec. 709), before any grading",
+                                         reset: { live { c in c.sourceSpace = nil; c.luts?.removeAll { $0.slot == "input" } }; commit() }) {
+                            lutRow("input", title: "Input LUT")
+                            row("Clip colour") {
+                                Picker("", selection: sourceSpace) {
+                                    Text("Auto (from the file)").tag(""); ForEach(ColorSpaces.all, id: \.id) { Text($0.name).tag($0.id) }
+                                }.labelsHidden().pickerStyle(.menu)
+                            }
                         }
-                    }
 
-                    InspectorSection("Basic", key: "basic", open: true, changed: basicChanged,
-                                     reset: { live { c in c.exposure = 0; c.contrast = 1; c.saturation = 1; c.temperature = 6500; c.tint = nil; c.hue = nil }; commit() }) {
-                        num("Exposure", -3...3, neutral: 0, format: "%+.2f", get: { $0.exposure }, set: { $0.exposure = $1 })
-                        num("Contrast", 0...2, neutral: 1, get: { $0.contrast }, set: { $0.contrast = $1 })
-                        num("Saturation", 0...2, neutral: 1, get: { $0.saturation }, set: { $0.saturation = $1 })
-                        Divider().opacity(0.4)
-                        num("Temperature", 2000...12000, neutral: 6500, format: "%.0f K", get: { $0.temperature }, set: { $0.temperature = $1 })
-                        num("Tint", -150...150, neutral: 0, format: "%+.0f", get: { $0.tint ?? 0 }, set: { $0.tint = $1 })
-                        num("Hue", -180...180, neutral: 0, format: "%+.0f°", get: { $0.hue ?? 0 }, set: { $0.hue = $1 })
-                    }
-
-                    InspectorSection("Color wheels", key: "wheels", open: true, changed: wheelsChanged,
-                                     reset: { live { c in c.wheels = nil }; commit() }) {
-                        Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                            GridRow { wheelBlock("Global", "global"); wheelBlock("Shadows", "shadows") }
-                            GridRow { wheelBlock("Midtones", "midtones"); wheelBlock("Highlights", "highlights") }
+                        InspectorSection("Basic", key: "basic", open: true, changed: basicChanged,
+                                         reset: { live { c in c.exposure = 0; c.contrast = 1; c.saturation = 1; c.temperature = 6500; c.tint = nil; c.hue = nil }; commit() }) {
+                            num("Exposure", -3...3, neutral: 0, format: "%+.2f", get: { $0.exposure }, set: { $0.exposure = $1 })
+                            num("Contrast", 0...2, neutral: 1, get: { $0.contrast }, set: { $0.contrast = $1 })
+                            num("Saturation", 0...2, neutral: 1, get: { $0.saturation }, set: { $0.saturation = $1 })
+                            Divider().opacity(0.4)
+                            num("Temperature", 2000...12000, neutral: 6500, format: "%.0f K", get: { $0.temperature }, set: { $0.temperature = $1 })
+                            num("Tint", -150...150, neutral: 0, format: "%+.0f", get: { $0.tint ?? 0 }, set: { $0.tint = $1 })
+                            num("Hue", -180...180, neutral: 0, format: "%+.0f°", get: { $0.hue ?? 0 }, set: { $0.hue = $1 })
                         }
-                        num("Mix", 0...1, neutral: 1, format: "%.2f",
-                            get: { $0.wheels?.mix ?? 1 }, set: { c, v in var w = c.wheels ?? Wheels(); w.mix = v; c.wheels = w })
-                        Toggle("Preserve brightness", isOn: Binding(get: { first?.wheels?.preserveLuma ?? true },
-                                                                   set: { v in live { c in var w = c.wheels ?? Wheels(); w.preserveLuma = v; c.wheels = w }; commit() }))
-                            .toggleStyle(.switch).controlSize(.mini).font(.caption)
-                            .help("Colour changes from the wheels do not make the picture lighter or darker")
-                    }
 
-                    InspectorSection("Look LUTs", key: "looks", open: false, changed: lookChanged,
-                                     help: "Applied after the grade: a creative look, then a final output conversion",
-                                     reset: { live { c in c.luts?.removeAll { $0.slot != "input" } }; commit() }) {
-                        lutRow("creative", title: "Creative")
-                        lutRow("output", title: "Output")
-                    }
-
-                    InspectorSection("Project colour", key: "project", open: false, changed: false,
-                                     help: "Settings for the whole project, not this clip") {
-                        row("Output") {
-                            Picker("", selection: projectSpace) { ForEach(ColorSpaces.all, id: \.id) { Text($0.name).tag($0.id) } }.labelsHidden().pickerStyle(.menu)
+                        InspectorSection("Color wheels", key: "wheels", open: true, changed: wheelsChanged,
+                                         reset: { live { c in c.wheels = nil }; commit() }) {
+                            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                                GridRow { wheelBlock("Global", "global"); wheelBlock("Shadows", "shadows") }
+                                GridRow { wheelBlock("Midtones", "midtones"); wheelBlock("Highlights", "highlights") }
+                            }
+                            num("Mix", 0...1, neutral: 1, format: "%.2f",
+                                get: { $0.wheels?.mix ?? 1 }, set: { c, v in var w = c.wheels ?? Wheels(); w.mix = v; c.wheels = w })
+                            Toggle("Preserve brightness", isOn: Binding(get: { first?.wheels?.preserveLuma ?? true },
+                                                                       set: { v in live { c in var w = c.wheels ?? Wheels(); w.preserveLuma = v; c.wheels = w }; commit() }))
+                                .toggleStyle(.switch).controlSize(.mini).font(.caption)
+                                .help("Colour changes from the wheels do not make the picture lighter or darker")
                         }
-                        row("HDR → SDR") {
-                            Picker("", selection: toneMap) { Text("Soft roll-off").tag("soft"); Text("Clip").tag("clip") }.labelsHidden().pickerStyle(.menu)
-                        }
-                        row("Wheel strength") {
-                            Slider(value: wheelScale, in: 0...1.5, step: 0.05).controlSize(.small)
-                            Text(String(format: "%.2f", wheelScale.wrappedValue)).font(.caption.monospacedDigit()).frame(width: 36)
-                        }.help("Scales how strongly all colour wheels act")
-                        row("Wheel reach") {
-                            Slider(value: wheelRange, in: 0.25...3, step: 0.05).controlSize(.small)
-                            Text(String(format: "%.2f", wheelRange.wrappedValue)).font(.caption.monospacedDigit()).frame(width: 36)
-                        }.help("Low: shadows / highlights wheels act across the whole picture. High: only near black / white")
-                    }
 
-                    InspectorSection("Viewer", key: "viewer", open: false, changed: false,
-                                     help: "Only how this window shows the picture. Renders and exports are not affected") {
-                        row("Display curve") {
-                            Slider(value: Binding(get: { editor.displayGamma }, set: { editor.displayGamma = $0; editor.refreshFramePublic() }), in: 0.8...1.1, step: 0.01).controlSize(.small)
-                            Text(String(format: "%.2f", editor.displayGamma)).font(.caption.monospacedDigit()).frame(width: 36)
-                        }.help("0.91 matches how Final Cut's viewer looks")
-                        row("Display warmth") {
-                            Slider(value: Binding(get: { editor.displayWarmth }, set: { editor.displayWarmth = $0; editor.refreshFramePublic() }), in: -10...10, step: 0.5).controlSize(.small)
-                            Text(String(format: "%+.1f", editor.displayWarmth)).font(.caption.monospacedDigit()).frame(width: 36)
+                        InspectorSection("Look LUTs", key: "looks", open: false, changed: lookChanged,
+                                         help: "Applied after the grade: a creative look, then a final output conversion",
+                                         reset: { live { c in c.luts?.removeAll { $0.slot != "input" } }; commit() }) {
+                            lutRow("creative", title: "Creative")
+                            lutRow("output", title: "Output")
+                        }
+
+                        InspectorSection("Project colour", key: "project", open: false, changed: false,
+                                         help: "Settings for the whole project, not this clip") {
+                            row("Output") {
+                                Picker("", selection: projectSpace) { ForEach(ColorSpaces.all, id: \.id) { Text($0.name).tag($0.id) } }.labelsHidden().pickerStyle(.menu)
+                            }
+                            row("HDR → SDR") {
+                                Picker("", selection: toneMap) { Text("Soft roll-off").tag("soft"); Text("Clip").tag("clip") }.labelsHidden().pickerStyle(.menu)
+                            }
+                            row("Wheel strength") {
+                                Slider(value: wheelScale, in: 0...1.5, step: 0.05).controlSize(.small)
+                                Text(String(format: "%.2f", wheelScale.wrappedValue)).font(.caption.monospacedDigit()).frame(width: 36)
+                            }.help("Scales how strongly all colour wheels act")
+                            row("Wheel reach") {
+                                Slider(value: wheelRange, in: 0.25...3, step: 0.05).controlSize(.small)
+                                Text(String(format: "%.2f", wheelRange.wrappedValue)).font(.caption.monospacedDigit()).frame(width: 36)
+                            }.help("Low: shadows / highlights wheels act across the whole picture. High: only near black / white")
+                        }
+
+                        InspectorSection("Viewer", key: "viewer", open: false, changed: false,
+                                         help: "Only how this window shows the picture. Renders and exports are not affected") {
+                            row("Display curve") {
+                                Slider(value: Binding(get: { editor.displayGamma }, set: { editor.displayGamma = $0; editor.refreshFramePublic() }), in: 0.8...1.1, step: 0.01).controlSize(.small)
+                                Text(String(format: "%.2f", editor.displayGamma)).font(.caption.monospacedDigit()).frame(width: 36)
+                            }.help("0.91 matches how Final Cut's viewer looks")
+                            row("Display warmth") {
+                                Slider(value: Binding(get: { editor.displayWarmth }, set: { editor.displayWarmth = $0; editor.refreshFramePublic() }), in: -10...10, step: 0.5).controlSize(.small)
+                                Text(String(format: "%+.1f", editor.displayWarmth)).font(.caption.monospacedDigit()).frame(width: 36)
+                            }
                         }
                     }
                 }
@@ -348,8 +389,10 @@ struct InspectorSection<Content: View>: View {
     @Environment(\.sectionFilter) private var filter
     @Environment(\.changedOnly) private var changedOnly
     @Environment(\.sectionCommand) private var command
-    /// hidden by the panel's search box or "Changed only"
+    @Environment(\.sectionFocus) private var focus
+    /// hidden by the panel's search box or "Changed only", or by an Advanced card showing another section
     var hidden: Bool {
+        if let f = focus { return f != title }
         let q = filter.trimmingCharacters(in: .whitespaces).lowercased()
         if !q.isEmpty && !title.lowercased().contains(q) && !(SectionIcon.words[title] ?? "").contains(q) { return true }
         return changedOnly && !changed
@@ -358,7 +401,7 @@ struct InspectorSection<Content: View>: View {
         if !hidden { card.onChange(of: command.tick) { _, _ in withAnimation(.easeInOut(duration: 0.18)) { isOpen = command.open } } }
     }
     /// a search opens the sections it finds
-    var shown: Bool { isOpen || !filter.trimmingCharacters(in: .whitespaces).isEmpty }
+    var shown: Bool { focus != nil || isOpen || !filter.trimmingCharacters(in: .whitespaces).isEmpty }
     var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {

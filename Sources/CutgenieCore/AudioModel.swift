@@ -95,3 +95,49 @@ public enum AudioPresets {
         return c
     }
 }
+
+/// The Audio panel's plain-word sliders. Each one drives real settings in the chain, so Advanced always shows what it did.
+public extension AudioChain {
+    private mutating func band(_ type: String, _ lo: Double, _ hi: Double, put f: Double, q: Double) -> Int? {
+        if let i = eq.firstIndex(where: { $0.type == type && $0.freq >= lo && $0.freq <= hi }) { return i }
+        guard eq.count < 10 else { return nil }
+        var b = EQBand(); b.type = type; b.freq = f; b.q = q; b.gainDb = 0; eq.append(b); return eq.count - 1
+    }
+    private func gain(_ type: String, _ lo: Double, _ hi: Double) -> Double {
+        eq.first { $0.type == type && $0.freq >= lo && $0.freq <= hi && $0.enabled }?.gainDb ?? 0
+    }
+    /// dB, low shelf around 100 Hz
+    var bass: Double {
+        get { gain("lowshelf", 20, 300) }
+        set { if let i = band("lowshelf", 20, 300, put: 100, q: 0.707) { eq[i].gainDb = newValue; eq[i].enabled = true; eqEnabled = true } }
+    }
+    /// dB, bell around 250 Hz (body of a voice)
+    var warmth: Double {
+        get { gain("bell", 150, 600) }
+        set { if let i = band("bell", 150, 600, put: 250, q: 0.9) { eq[i].gainDb = newValue; eq[i].enabled = true; eqEnabled = true } }
+    }
+    /// dB, bell around 3 kHz (words easier to understand)
+    var clarity: Double {
+        get { gain("bell", 2000, 5000) }
+        set { if let i = band("bell", 2000, 5000, put: 3000, q: 1) { eq[i].gainDb = newValue; eq[i].enabled = true; eqEnabled = true } }
+    }
+    /// 0...100: compressor from off to strong (threshold, ratio and make-up together)
+    var evenLevel: Double {
+        get { compressor.enabled ? min(100, max(0, (compressor.ratio - 1) / 0.05)) : 0 }
+        set {
+            let v = min(100, max(0, newValue))
+            if v < 0.5 { compressor.enabled = false; compressor.ratio = 1; compressor.makeupDb = 0; return }
+            compressor.enabled = true; compressor.ratio = 1 + v * 0.05; compressor.thresholdDb = -12 - v * 0.14
+            compressor.kneeDb = 6; compressor.attackMs = 10; compressor.releaseMs = 120; compressor.makeupDb = (v * 0.07 * 10).rounded() / 10
+        }
+    }
+    /// 0...100: noise gate from off to strong (how far the quiet parts between words are turned down)
+    var lessNoise: Double {
+        get { gate.enabled ? min(100, max(0, -gate.rangeDb / 0.4)) : 0 }
+        set {
+            let v = min(100, max(0, newValue))
+            if v < 0.5 { gate.enabled = false; gate.rangeDb = 0; return }
+            gate.enabled = true; gate.rangeDb = -v * 0.4; gate.thresholdDb = -50; gate.attackMs = 2; gate.releaseMs = 150
+        }
+    }
+}

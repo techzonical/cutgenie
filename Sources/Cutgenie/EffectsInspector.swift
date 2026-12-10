@@ -659,6 +659,71 @@ struct PipControls: View {
             }
         }
     }
+    /// the simple part: plain sliders, click-to-place and Start from
+    func quickPart(_ c: Clip, _ x: ClipXf) -> some View {
+        let local = t - c.offset
+        let aspect = Double(editor.project.settings.width) / Double(max(1, editor.project.settings.height))
+        let scale = x.value("scale", at: local).first ?? 1
+        let sh = x.value("shadow", at: local)
+        func xf(_ prop: String, _ v: [Double]) { editor.setClipXf([id], prop, v, at: t) }
+        func layout(_ f: @escaping (inout ClipXf) -> Void) { editor.liveUpper(editor.selection.isEmpty ? [id] : Array(editor.selection)) { x in x = ClipXf(); f(&x) }; done() }
+        let size = Binding<Double>(get: { scale * 100 }, set: { xf("scale", [$0 / 100]) })
+        let corners = Binding<Double>(get: { x.maskKind == "rect" ? (x.mask?.count ?? 0) > 4 ? x.mask![4] : 0 : 0 }, set: { v in
+            editor.liveUpper([id]) { m in
+                if m.maskKind != "rect" { m.maskKind = "rect"; m.mask = [0, 0, aspect * 100, 100, v, 0] } else if var k = m.mask, k.count > 4 { k[4] = v; m.mask = k }
+                if v == 0, (m.mask ?? []).count > 3, abs(m.mask![2] - aspect * 100) < 0.01 { m.maskKind = nil; m.mask = nil }
+            } })
+        let shadow = Binding<Double>(get: { (sh.first ?? 0) * 100 }, set: { v in
+            var n = sh.count >= 4 ? sh : [0, 0, 0, 135]
+            n[0] = v / 100; if n[1] == 0 && n[2] == 0 { n[1] = 20; n[2] = 10 }
+            xf("shadow", n) })
+        let see = Binding<Double>(get: { (1 - (x.value("opacity", at: local).first ?? 1)) * 100 }, set: { xf("opacity", [1 - $0 / 100]) })
+        let px = Double(editor.project.settings.height) / 100
+        func place(_ col: Int, _ row: Int) {
+            let s = min(scale, 1)
+            xf("position", [Double(col) * (aspect * 50 * (1 - s) - (s < 1 ? 5 : 0)), Double(row) * (50 * (1 - s) - (s < 1 ? 4.5 : 0))]); done()
+        }
+        let pos = x.value("position", at: local)
+        return QuickBox {
+            QuickSlider(title: "Size", value: size, range: 5...200, text: { String(format: "%.0f%%", $0) }, neutral: 100, commit: done)
+            QuickSlider(title: "Round corners", value: corners, range: 0...30, text: { String(format: "%.0f px", $0 * px) },
+                        help: "Rounds the clip's corners (a rounded-rectangle mask the size of the frame)", neutral: 0, commit: done)
+            QuickSlider(title: "Shadow", value: shadow, range: 0...100, text: { String(format: "%.0f%%", $0) }, help: "Drop shadow strength. Angle and softness: Advanced ▸ Drop shadow", neutral: 0, commit: done)
+            QuickSlider(title: "See-through", value: see, range: 0...100, text: { String(format: "%.0f%%", $0) }, neutral: 0, commit: done)
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    QuickHeading("Place it")
+                    Grid(horizontalSpacing: 3, verticalSpacing: 3) {
+                        ForEach([1, 0, -1], id: \.self) { r in
+                            GridRow {
+                                ForEach([-1, 0, 1], id: \.self) { col in
+                                    let s = min(scale, 1)
+                                    let ex = Double(col) * (aspect * 50 * (1 - s) - (s < 1 ? 5 : 0)), ey = Double(r) * (50 * (1 - s) - (s < 1 ? 4.5 : 0))
+                                    let on = s < 0.999 && pos.count > 1 && abs(pos[0] - ex) < 0.5 && abs(pos[1] - ey) < 0.5
+                                    Button { place(col, r) } label: {
+                                        RoundedRectangle(cornerRadius: 3).fill(on ? Brand.accent : Color.white.opacity(0.08))
+                                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.white.opacity(0.15))).frame(width: 22, height: 13)
+                                    }.buttonStyle(.plain).help("Move to this spot (keeps the size)")
+                                }
+                            }
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    QuickHeading("Start from")
+                    let _ = presetTick
+                    ChipRow(items: [
+                        ("Full frame", false, { layout { _ in } }),
+                        ("Corner box", false, { layout { $0.scale = 0.35; $0.position = [52, 28] } }),
+                        ("Rounded corner box", false, { layout { $0.scale = 0.35; $0.position = [52, -28]; $0.maskKind = "rect"; $0.mask = [0, 0, aspect * 100, 100, 8, 0]; $0.shadow = [0.5, 20, 10, 135] } }),
+                        ("Circle cam", false, { layout { $0.scale = 0.4; $0.position = [aspect * 50 - 20, -28]; $0.maskKind = "circle"; $0.mask = [0, 0, 70, 70, 0, 0] } }),
+                        ("Left half", false, { layout { $0.crop = [0.25, 0.25, 0, 0]; $0.position = [-44.4, 0] } }),
+                        ("Right half", false, { layout { $0.crop = [0.25, 0.25, 0, 0]; $0.position = [44.4, 0] } }),
+                    ] + Editor.clipPresetNames.map { n in (n, false, { Task { _ = await editor.handle(["cmd": "apply_clip_preset", "name": n, "ids": (editor.selection.isEmpty ? [id] : Array(editor.selection)).joined(separator: ",")]) } }) })
+                }
+            }
+        }
+    }
     var body: some View {
         if let c = clip {
             let x = c.xf ?? ClipXf()
@@ -691,58 +756,65 @@ struct PipControls: View {
                     } label: { Label("Presets", systemImage: "rectangle.3.group").font(.caption) }
                     .menuStyle(.borderlessButton).fixedSize().foregroundStyle(.secondary).help("Layouts, and looks you saved: apply one to the selected clips")
                 }
-                InspectorSection("Transform", key: "pip.transform", open: true, changed: !(x.position == nil && x.scale == nil && x.rotation == nil && x.opacity == nil) || hasKeys(["position", "scale", "rotation", "opacity"]),
-                                 reset: { editor.liveUpper([id]) { x in x.position = nil; x.scale = nil; x.rotation = nil; x.opacity = nil
-                                     for p in ["position", "scale", "rotation", "opacity"] { x.keys?[p] = nil } }; done() }) {
-                    krow("Position X", "position", 0, -PW...PW, k: u, unit: "px")
-                    krow("Position Y", "position", 1, -PH...PH, k: u, unit: "px")
-                    krow("Scale", "scale", 0, 5...400, k: 100, unit: "%")
-                    krow("Rotation", "rotation", 0, -180...180, k: 1, unit: "°")
-                    krow("Opacity", "opacity", 0, 0...100, k: 100, unit: "%")
-                }
-                if editor.project.clips.contains(where: { $0.id == id }) { zoomRow(c); slideRow(c) }
-                keyframeSection(c)
-                InspectorSection("Drop shadow", key: "pip.shadow", open: false, changed: (x.shadow?.first ?? 0) > 0 || hasKeys(["shadow"]),
-                                 reset: { editor.liveUpper([id]) { $0.shadow = nil; $0.keys?["shadow"] = nil }; done() }) {
-                    krow("Opacity", "shadow", 0, 0...100, k: 100, unit: "%")
-                    krow("Softness", "shadow", 1, 0...150, k: 1, unit: "px")
-                    krow("Distance", "shadow", 2, 0...150, k: 1, unit: "px")
-                    krow("Angle", "shadow", 3, 0...360, k: 1, unit: "°")
-                }
-                InspectorSection("Mask", key: "pip.mask", open: false, changed: x.maskKind != nil || hasKeys(["mask"]),
-                                 reset: { editor.liveUpper([id]) { $0.maskKind = nil; $0.mask = nil; $0.keys?["mask"] = nil }; done() }) {
-                    let aspect = Double(editor.project.settings.width) / Double(max(1, editor.project.settings.height))
-                    Picker("Shape", selection: Binding(get: { x.maskKind ?? "none" }, set: { k in
-                        editor.liveUpper([id]) { m in
-                            if k == "none" { m.maskKind = nil; m.mask = nil; m.keys?["mask"] = nil; return }
-                            m.maskKind = k
-                            if m.mask == nil {   // start from a centred shape that fits the frame
-                                m.mask = k == "circle" ? [0, 0, 70, 70, 0, 0] : k == "rect" ? [0, 0, aspect * 100, 100, 6, 0]
-                                       : k == "wipe" ? [0, 0, 0, 0, 0, 2, 90] : [0, 0, 70, 70, 0, 0, 0]
-                            }
-                        }; done() })) {
-                        Text("None").tag("none"); Text("Rounded rectangle").tag("rect"); Text("Circle").tag("circle")
-                        Text("Diamond").tag("diamond"); Text("Triangle").tag("triangle"); Text("Hexagon").tag("hexagon")
-                        Text("Star").tag("star"); Text("Heart").tag("heart"); Text("Wipe (straight edge)").tag("wipe")
-                    }.font(.caption).help("Show the picture inside a shape. Animate it with the diamonds to grow or shrink it.")
-                    if x.maskKind != nil {
-                        krow("Centre X", "mask", 0, -PW...PW, k: u, unit: "px")
-                        krow("Centre Y", "mask", 1, -PH...PH, k: u, unit: "px")
-                        if x.maskKind != "wipe" {
-                            krow("Width", "mask", 2, 0...(aspect * 100 * u), k: u, unit: "px")
-                            krow("Height", "mask", 3, 0...(100 * u), k: u, unit: "px")
-                        }
-                        if x.maskKind == "rect" { krow("Corners", "mask", 4, 0...(50 * u), k: u, unit: "px") }
-                        if Renderer.pathMasks.contains(x.maskKind ?? "") { krow(x.maskKind == "wipe" ? "Angle" : "Rotation", "mask", 6, -180...180, k: 1, unit: "°") }
-                        krow("Feather", "mask", 5, 0...(10 * u), k: u, unit: "px")
+                quickPart(c, x)
+                AdvancedCards(key: "effects", cards: [("Transform", !(x.position == nil && x.scale == nil && x.rotation == nil && x.opacity == nil) || hasKeys(["position", "scale", "rotation", "opacity"]))]
+                    + (editor.project.clips.contains(where: { $0.id == id }) ? [("Zoom", !(c.zoom ?? []).isEmpty), ("Slide aside", !(c.motion ?? []).isEmpty)] : [])
+                    + (TimelineCanvas.clipKeyTimes(c).isEmpty ? [] : [("Keyframes", true)])
+                    + [("Drop shadow", (x.shadow?.first ?? 0) > 0 || hasKeys(["shadow"])), ("Mask", x.maskKind != nil || hasKeys(["mask"])),
+                       ("Crop", (x.crop.map { $0.contains { $0 > 0 } } ?? false) || hasKeys(["crop"]))]) {
+                    InspectorSection("Transform", key: "pip.transform", open: true, changed: !(x.position == nil && x.scale == nil && x.rotation == nil && x.opacity == nil) || hasKeys(["position", "scale", "rotation", "opacity"]),
+                                     reset: { editor.liveUpper([id]) { x in x.position = nil; x.scale = nil; x.rotation = nil; x.opacity = nil
+                                         for p in ["position", "scale", "rotation", "opacity"] { x.keys?[p] = nil } }; done() }) {
+                        krow("Position X", "position", 0, -PW...PW, k: u, unit: "px")
+                        krow("Position Y", "position", 1, -PH...PH, k: u, unit: "px")
+                        krow("Scale", "scale", 0, 5...400, k: 100, unit: "%")
+                        krow("Rotation", "rotation", 0, -180...180, k: 1, unit: "°")
+                        krow("Opacity", "opacity", 0, 0...100, k: 100, unit: "%")
                     }
-                }
-                InspectorSection("Crop", key: "pip.crop", open: false, changed: (x.crop.map { $0.contains { $0 > 0 } } ?? false) || hasKeys(["crop"]),
-                                 reset: { editor.liveUpper([id]) { $0.crop = nil; $0.keys?["crop"] = nil }; done() }) {
-                    krow("Left", "crop", 0, 0...45, k: 100, unit: "%")
-                    krow("Right", "crop", 1, 0...45, k: 100, unit: "%")
-                    krow("Top", "crop", 2, 0...45, k: 100, unit: "%")
-                    krow("Bottom", "crop", 3, 0...45, k: 100, unit: "%")
+                    if editor.project.clips.contains(where: { $0.id == id }) { zoomRow(c); slideRow(c) }
+                    keyframeSection(c)
+                    InspectorSection("Drop shadow", key: "pip.shadow", open: false, changed: (x.shadow?.first ?? 0) > 0 || hasKeys(["shadow"]),
+                                     reset: { editor.liveUpper([id]) { $0.shadow = nil; $0.keys?["shadow"] = nil }; done() }) {
+                        krow("Opacity", "shadow", 0, 0...100, k: 100, unit: "%")
+                        krow("Softness", "shadow", 1, 0...150, k: 1, unit: "px")
+                        krow("Distance", "shadow", 2, 0...150, k: 1, unit: "px")
+                        krow("Angle", "shadow", 3, 0...360, k: 1, unit: "°")
+                    }
+                    InspectorSection("Mask", key: "pip.mask", open: false, changed: x.maskKind != nil || hasKeys(["mask"]),
+                                     reset: { editor.liveUpper([id]) { $0.maskKind = nil; $0.mask = nil; $0.keys?["mask"] = nil }; done() }) {
+                        let aspect = Double(editor.project.settings.width) / Double(max(1, editor.project.settings.height))
+                        Picker("Shape", selection: Binding(get: { x.maskKind ?? "none" }, set: { k in
+                            editor.liveUpper([id]) { m in
+                                if k == "none" { m.maskKind = nil; m.mask = nil; m.keys?["mask"] = nil; return }
+                                m.maskKind = k
+                                if m.mask == nil {   // start from a centred shape that fits the frame
+                                    m.mask = k == "circle" ? [0, 0, 70, 70, 0, 0] : k == "rect" ? [0, 0, aspect * 100, 100, 6, 0]
+                                           : k == "wipe" ? [0, 0, 0, 0, 0, 2, 90] : [0, 0, 70, 70, 0, 0, 0]
+                                }
+                            }; done() })) {
+                            Text("None").tag("none"); Text("Rounded rectangle").tag("rect"); Text("Circle").tag("circle")
+                            Text("Diamond").tag("diamond"); Text("Triangle").tag("triangle"); Text("Hexagon").tag("hexagon")
+                            Text("Star").tag("star"); Text("Heart").tag("heart"); Text("Wipe (straight edge)").tag("wipe")
+                        }.font(.caption).help("Show the picture inside a shape. Animate it with the diamonds to grow or shrink it.")
+                        if x.maskKind != nil {
+                            krow("Centre X", "mask", 0, -PW...PW, k: u, unit: "px")
+                            krow("Centre Y", "mask", 1, -PH...PH, k: u, unit: "px")
+                            if x.maskKind != "wipe" {
+                                krow("Width", "mask", 2, 0...(aspect * 100 * u), k: u, unit: "px")
+                                krow("Height", "mask", 3, 0...(100 * u), k: u, unit: "px")
+                            }
+                            if x.maskKind == "rect" { krow("Corners", "mask", 4, 0...(50 * u), k: u, unit: "px") }
+                            if Renderer.pathMasks.contains(x.maskKind ?? "") { krow(x.maskKind == "wipe" ? "Angle" : "Rotation", "mask", 6, -180...180, k: 1, unit: "°") }
+                            krow("Feather", "mask", 5, 0...(10 * u), k: u, unit: "px")
+                        }
+                    }
+                    InspectorSection("Crop", key: "pip.crop", open: false, changed: (x.crop.map { $0.contains { $0 > 0 } } ?? false) || hasKeys(["crop"]),
+                                     reset: { editor.liveUpper([id]) { $0.crop = nil; $0.keys?["crop"] = nil }; done() }) {
+                        krow("Left", "crop", 0, 0...45, k: 100, unit: "%")
+                        krow("Right", "crop", 1, 0...45, k: 100, unit: "%")
+                        krow("Top", "crop", 2, 0...45, k: 100, unit: "%")
+                        krow("Bottom", "crop", 3, 0...45, k: 100, unit: "%")
+                    }
                 }
             }
             .padding(10)
