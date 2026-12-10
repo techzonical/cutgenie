@@ -259,8 +259,10 @@ try:
                "audioClips": [{"id": "w1", "asset": "b", "name": "v1", "lane": 1, "offset": 0.5, "sourceIn": 0, "duration": 5, "gainDb": 0, "link": "c1"}],
                "settings": {"width": 1920, "height": 1080, "fps": 30, "colorSpace": "rec709"}}, open(lt, "w"))
     ctl("open", f"path={lt}"); ctl("blade_selected", "at=3", "ids=c1")
+    # magnetic: a gap made on V1 closes (the clip that started at 1 moved to 0, its sound with it)
+    pj = ctl("get_project").get("project", {}); gap_ok = min(c["offset"] for c in pj["clips"]) < 1e-3
     au = sorted(ctl("get_project").get("project", {}).get("audioClips", []), key=lambda w: w["offset"])
-    cut_ok = len(au) == 2 and abs(au[0]["offset"] + au[0]["duration"] - 3) < 1e-3 and abs(au[1]["offset"] - 3) < 1e-3
+    cut_ok = gap_ok and len(au) == 2 and abs(au[0]["offset"] + au[0]["duration"] - 2) < 1e-3 and abs(au[1]["offset"] - 2) < 1e-3
     ok = ok and cut_ok
     check("linktrim", ok, f"V1 c1 {cs['c1']['offset']:.2f}+{cs['c1']['duration']:.2f} sound {ws['w1']['offset']:.2f}+{ws['w1']['duration']:.2f} (in {ws['w1']['sourceIn']:.2f}); c2 {cs['c2']['offset']:.2f} sound {ws['w2']['offset']:.2f}")
     kp = os.path.join(WORK, "tracks.cutgenie.json")

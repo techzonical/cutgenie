@@ -499,7 +499,8 @@ struct TimelinePanel: View {
     /// so the line follows the pointer smoothly while the track grows)
     func resizeHandle(_ r: Row, _ name: String, top: Bool) -> some View {
         let key = "\(name) \(top ? "top" : "bottom")"
-        return Color.clear.frame(height: 7).contentShape(Rectangle())
+        // 10 pt, half over the line on each side, so it's easy to hit on a slim track too
+        return Color.clear.frame(height: 10).contentShape(Rectangle()).offset(y: top ? -5 : 5)
             // the edge being grabbed lights up across the track name, so it is clear which track will change
             .overlay(alignment: top ? .top : .bottom) {
                 if resizeHover == key { Rectangle().fill(Brand.accent).frame(height: 2) }
@@ -562,6 +563,8 @@ struct TimelinePanel: View {
                     // video tracks grow upward from their top line, audio tracks downward from their bottom line
                     .overlay { if resizeHover?.hasPrefix(name + " ") == true { RoundedRectangle(cornerRadius: 3).stroke(Brand.accent.opacity(0.7), lineWidth: 1.5).padding(1) } }
                     .overlay(alignment: r.isVideoRow ? .top : .bottom) { resizeHandle(r, name, top: r.isVideoRow) }
+                    // the handle reaches over the line into the next track: draw this track above that one
+                    .zIndex(r.isVideoRow ? Double(rows.firstIndex(of: r) ?? 0) : -Double(rows.firstIndex(of: r) ?? 0))
                     .overlay(Rectangle().frame(height: 0.5).foregroundStyle(Color.black), alignment: .bottom)
             }
             }

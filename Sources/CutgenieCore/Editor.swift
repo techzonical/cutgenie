@@ -1495,11 +1495,33 @@ public final class Editor: ObservableObject {
         close(&p.clips)
         if var u = p.upperClips { close(&u); p.upperClips = u }
     }
+    /// magnetic timeline: V1 has no gaps, whatever made them (delete, move, trim, drop...); everything after a gap moves
+    /// up with it (V2+, sound, titles, markers), like Final Cut's primary storyline. Switch magnetic off to leave gaps.
+    public var keepGaps = false
+    func closeGaps(_ p: inout Project) {
+        let ids = p.clips.sorted { $0.offset < $1.offset }.map(\.id)
+        var t = 0.0
+        for id in ids {
+            guard let c = p.clips.first(where: { $0.id == id }) else { continue }
+            let gap = c.offset - t
+            if gap > frame * 0.5 { rippleAfter(&p, from: c.offset, by: -gap, except: nil) }
+            t = (p.clips.first(where: { $0.id == id }).map { $0.offset + $0.duration }) ?? t
+        }
+        // a sound that started before its picture can't go before 0:00: its start is trimmed there, staying in sync
+        if var ac = p.audioClips {
+            for k in ac.indices where ac[k].offset < 0 {
+                let d = -ac[k].offset; ac[k].offset = 0; ac[k].sourceIn += d; ac[k].duration = max(frame, ac[k].duration - d)
+                ac[k].keys = ac[k].keys?.map { VolKey(t: $0.t - d, db: $0.db) }
+            }
+            p.audioClips = ac
+        }
+    }
     func mutate(_ f: (inout Project) throws -> Void) async throws {
         let before = project
         var p = project
         let m0 = CACurrentMediaTime()
         try f(&p)
+        if magnetic && !keepGaps { closeGaps(&p) }
         let m1 = CACurrentMediaTime()
         if !noReconcile { reconcileLinks(&p, before: before) }
         frameAlign(&p, before: before)

@@ -46,6 +46,8 @@
 - Track headers: each line between tracks resizes one track only (video tracks from their top line, audio from their
   bottom line, like Premiere), and the track that will change lights up. Double-click a header for small / large;
   right-click ▸ Size for small, medium, large, all tracks of that kind, or reset.
+- Magnetic timeline: V1 never keeps a gap. Any edit that would leave one (delete, move, trim, drop) closes it, and
+  everything after moves up with it. Switch magnetic off (N) to leave gaps.
 - Magnetic timeline: dragging a V1 clip shows the other clips making room live, so it reorders instead of moving freely.
 - Track resizing is smooth: only the timeline redraws while you drag.
 - V1 can be moved like the other video tracks: drag its name, or right-click ▸ Move track up.
