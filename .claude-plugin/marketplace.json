@@ -9,7 +9,7 @@
     {
       "name": "cutgenie",
       "source": "./",
-      "description": "Skills for editing videos in Cutgenie with Claude."
+      "description": "11 skills and the Cutgenie tools for editing videos in Cutgenie with Claude."
     }
   ]
 }

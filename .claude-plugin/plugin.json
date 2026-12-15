@@ -1,10 +1,30 @@
 {
   "name": "cutgenie",
   "version": "26.3.0",
-  "description": "Edit videos in Cutgenie, the native macOS video editor, by talking to Claude: rough cuts, trims, titles, zooms, sound, colour, blur and export. Every skill works on a running Cutgenie through its local control port and keeps your original media safe.",
-  "author": { "name": "Vishal Pratap", "url": "https://techzonical.in" },
+  "description": "Edit videos in Cutgenie, the native macOS video editor, by talking to Claude: 11 skills (rough cut, trim, titles, zoom, colour, sound, blur, export, review, projects, setup) plus the Cutgenie tools (safe edits with a version saved first, frame previews, transcripts, silence finding, guarded export). Works on a running Cutgenie through its local control port and keeps your original media safe.",
+  "author": {
+    "name": "Vishal Pratap",
+    "url": "https://techzonical.in"
+  },
   "homepage": "https://github.com/techzonical/cutgenie",
   "repository": "https://github.com/techzonical/cutgenie",
   "license": "GPL-3.0",
-  "keywords": ["video", "editing", "macos", "cutgenie", "youtube"]
+  "keywords": [
+    "video",
+    "editing",
+    "macos",
+    "cutgenie",
+    "youtube"
+  ],
+  "mcpServers": {
+    "cutgenie": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/server/index.js"
+      ],
+      "env": {
+        "CUTGENIE_PORT": "7878"
+      }
+    }
+  }
 }
