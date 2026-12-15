@@ -206,6 +206,12 @@ struct MediaPanel: View {
                 }
                 .transition(.opacity)
             }
+            // whose media: this project's own files, or everything you've ever brought into Cutgenie
+            if editor.projectURL != nil {
+                Picker("", selection: $st.allMedia) { Text("This project").tag(false); Text("All media").tag(true) }
+                    .pickerStyle(.segmented).labelsHidden().controlSize(.small).padding(.horizontal, 8).padding(.bottom, 4)
+                    .help("This project: files used in it and files you added while it was open. All media: everything in your library.")
+            }
             // quick filters, always one click away
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
@@ -265,7 +271,7 @@ struct MediaPanel: View {
     var entries: [MediaEntry] { entries(in: st.path.last) }
     /// what a place holds (the current one, or a folder opened in place with its arrow in list view)
     func entries(in place: MediaPlace?) -> [MediaEntry] {
-        let key = "\(lib.version)|\(usedKey)|\(String(describing: place))|\(st.path.last.map { String(describing: $0) } ?? "")|\(st.search)|\(st.show)|\(st.type)|\(st.sort)|\(filtered)"
+        let key = "\(lib.version)|\(usedKey)|\(String(describing: place))|\(st.path.last.map { String(describing: $0) } ?? "")|\(st.search)|\(st.show)|\(st.type)|\(st.sort)|\(filtered)|\(st.allMedia)|\(editor.project.media?.count ?? 0)"
         if let m = Self.entriesMemo[key] { return m }
         let r = computeEntries(in: place)
         if Self.entriesMemo.count > 50 { Self.entriesMemo.removeAll() }
@@ -294,7 +300,12 @@ struct MediaPanel: View {
         func matches(_ f: [String?]) -> Bool { q.isEmpty || f.contains { ($0 ?? "").lowercased().contains(q) } }
         // the files this place holds: everything at the top (search / filter) or inside a folder / collection
         let flat = place == nil && (!q.isEmpty || filtered)
+        // this project's own media (files its clips use, files and folders brought in while it was open), unless "All media"
+        let scoped = !st.allMedia && editor.projectURL != nil
+        let pm = scoped ? editor.projectMedia : (files: Set<String>(), folders: [String]())
+        func mine(_ path: String) -> Bool { !scoped || pm.files.contains(path) || pm.folders.contains { path.hasPrefix($0 + "/") } }
         func inPlace(_ i: LibItem) -> Bool {
+            guard mine(i.path) else { return false }
             switch place {
             case .folder(let f)?: return (i.path as NSString).deletingLastPathComponent == f || (flat && i.path.hasPrefix(f + "/"))
             case .collection(let c)?: return lib.collections.first { $0.id == c }?.members.contains(i.path) ?? false
@@ -307,12 +318,12 @@ struct MediaPanel: View {
         if q.isEmpty {
             switch place {
             case nil where !filtered:
-                for f in lib.folders { out.append(.folder(f.path, lib.items.filter { $0.path.hasPrefix(f.path + "/") }.count)) }
+                for f in lib.folders { let n = lib.items.filter { $0.path.hasPrefix(f.path + "/") && mine($0.path) }.count; if n > 0 || !scoped { out.append(.folder(f.path, n)) } }
                 for c in lib.collections { out.append(.collection(c)) }
             case .folder(let f)?:
                 // sub-folders that hold media
                 var subs: [String: Int] = [:]
-                for i in lib.items where i.path.hasPrefix(f + "/") {
+                for i in lib.items where i.path.hasPrefix(f + "/") && mine(i.path) {
                     let rest = i.path.dropFirst(f.count + 1).split(separator: "/")
                     if rest.count > 1 { subs[f + "/" + rest[0], default: 0] += 1 }
                 }

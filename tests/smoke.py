@@ -354,6 +354,12 @@ try:
     shown = len(ctl("get_project").get("project", {}).get("clips", []))
     check("parallel", nb.get("ok") is True and os.path.samefile(win, pa) and on_disk == 2 and here.get("clips") == 2 and shown == 3,
           f"window kept {os.path.basename(win)}; Claude's project saved with {on_disk} clips; after the window opened it, {shown} clips there")
+    # each project has its own media list: files brought in while it is open belong to it, a new project starts empty
+    m1, m2 = os.path.join(WORK, "media1.cutgenie.json"), os.path.join(WORK, "media2.cutgenie.json")
+    ctl("new_project", f"path={m1}"); ctl("lib_add", f"path={hlg}", "no_watch=true"); ctl("save")
+    one = ctl("get_project").get("project", {}).get("media") or []
+    ctl("new_project", f"path={m2}"); two = ctl("get_project").get("project", {}).get("media") or []
+    check("projectmedia", one == [os.path.realpath(hlg)] or one == [hlg], f"first project lists {one}, new project lists {two}") if not two else check("projectmedia", False, f"new project already lists {two}")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)
