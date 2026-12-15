@@ -13,6 +13,9 @@ for a in args {
     let k = String(a[..<eq]), v = String(a[a.index(after: eq)...])
     cmd[k] = Double(v) ?? v
 }
+// CUTGENIE_PROJECT=<project file>: every command works on that project, even when the person has another one open in the
+// window (Cutgenie then edits it in the background). Without it, commands go to the project in the window, as before.
+if let p = ProcessInfo.processInfo.environment["CUTGENIE_PROJECT"], !p.isEmpty, cmd["project"] == nil { cmd["project"] = p }
 let port = ProcessInfo.processInfo.environment["CUTGENIE_PORT"] ?? "7878"
 var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/command")!)
 req.httpMethod = "POST"

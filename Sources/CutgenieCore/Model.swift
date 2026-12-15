@@ -13,6 +13,7 @@ public struct Project: Codable, Equatable {
     public var audioChain: AudioChain?
     public var overlays: [Overlay]?
     public var markers: [Marker]?
+    public var media: [String]?              // files and folders brought into the media library while this project was open (its own media list)
     public var audioClips: [AudioClip]?      // extra audio tracks A2, A3, ... (music, sound effects)
     public var audioLanes: Int?              // how many extra audio tracks are shown (even when empty)
     public var gfxLanes: Int?                // how many graphics tracks are shown (even when empty)

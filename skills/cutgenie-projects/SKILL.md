@@ -34,6 +34,12 @@ cg() {  # cg <command> key=value ...
 }
 ```
 
+**Working beside the person.** Before your first command, run `export CUTGENIE_PROJECT=<project file>` in your shell:
+the file you're about to create with `new_project` or `open`, or the `path` from `cg status` when the person asked you
+to edit the project in the window. (With the curl helper, add `project=<file>` to every command instead.) Every command then goes to that project, even if the person opens another one in the window: Cutgenie
+edits yours in the background, saves it after each change and shows it as a tab with a sparkle. When the person clicks
+that tab, you both see the same edits.
+
 Every reply is JSON with `"ok": true` or `"ok": false` and an `"error"`. Times are seconds on the timeline. If the
 reply says it can't connect, ask the person to open Cutgenie. Run `cg get_project` to see clip ids (`c1`, `c2`…), their
 `offset` (start on the timeline), `sourceIn` and `duration`; graphics are in `overlays` (`g1`…), sound-only clips in

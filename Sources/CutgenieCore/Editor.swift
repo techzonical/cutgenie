@@ -341,6 +341,21 @@ public final class Editor: ObservableObject {
     public var background = false
     /// called before the window's editor opens a project, so a background editor holding it can save and let go first
     public static var willOpen: ((String) async -> Void)?
+    /// remember files / folders brought into the library for this project, so its media list shows them
+    public func noteMedia(_ paths: [String]) {
+        guard projectURL != nil else { return }
+        var m = project.media ?? []
+        for p in paths where !m.contains(p) { m.append(p) }
+        if m != (project.media ?? []) { project.media = m }
+    }
+    /// this project's own media: files its clips use, plus files and folders brought in while it was open
+    public var projectMedia: (files: Set<String>, folders: [String]) {
+        var f = Set(project.assets.compactMap { project.resolve($0.id, base: base)?.standardizedFileURL.path })
+        var d: [String] = []
+        for p in project.media ?? [] { var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: p, isDirectory: &isDir), isDir.boolValue { d.append(p) } else { f.insert(p) } }
+        return (f, d)
+    }
     public func open(_ path: String) async throws {
         if !background, let h = Self.willOpen { await h(URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path) }
         // one open at a time: a second click while a project is still loading waits for it instead of mixing the two
@@ -2793,6 +2808,7 @@ public final class Editor: ObservableObject {
             // path=<folder or file>[,<more>] : adds to the media library (testing / automation)
             let ps = try need(str(c, "path"), "path").split(separator: ",").map { (String($0) as NSString).expandingTildeInPath }
             await MediaLibrary.shared.add(paths: ps, watch: !flag(c, "no_watch"))
+            noteMedia(ps.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
             return ["items": MediaLibrary.shared.items.count]
         case "lib_list":
             let lib = MediaLibrary.shared

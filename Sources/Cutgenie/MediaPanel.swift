@@ -40,6 +40,7 @@ final class MediaState: ObservableObject {
     nonisolated(unsafe) static var searchClicked = false
     @Published var path: [MediaPlace] = []       // empty = the top of the library
     @Published var show = "all"                  // all, favourites, unused, rejected
+    @Published var allMedia = false              // false: only this project's media; true: the whole library
     @Published var type = "all"                  // all, video, audio, image, hdr
     @Published var search = ""
     @Published var selected: String?
@@ -147,7 +148,7 @@ struct MediaPanel: View {
         .onReceive(NotificationCenter.default.publisher(for: Thumbs.readyNote).throttle(for: .milliseconds(250), scheduler: RunLoop.main, latest: true)) { _ in tick += 1 }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             for pr in providers {
-                _ = pr.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in await MediaLibrary.shared.add(paths: [u.standardizedFileURL.path]) } } }
+                _ = pr.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in EditorRef.current?.noteMedia([u.standardizedFileURL.path]); await MediaLibrary.shared.add(paths: [u.standardizedFileURL.path]) } } }
             }
             return true
         }
@@ -527,6 +528,7 @@ struct MediaPanel: View {
         op.prompt = "Add to library"
         guard op.runModal() == .OK else { return }
         let paths = op.urls.map { $0.standardizedFileURL.path }
+        editor.noteMedia(paths)
         Task { await lib.add(paths: paths) }
     }
     func relink(_ old: String) {
