@@ -109,7 +109,7 @@ public enum Renderer {
     }
 
     struct LoadedLUT { var slot: String; var lut: CubeLUT; var intensity: Double; var inSpace: String?; var outSpace: String? }
-    struct ClipSnap { var offset: Double; var duration: Double; var color: ColorParams; var fix2020: Bool; var autoSpace: String; var luts: [LoadedLUT]; var off = false; var motion: [Keyframe] = []; var orient: CGAffineTransform = .identity; var zoom: [Keyframe] = []; var anchor: [Double] = [0, 0]; var id = "" }
+    struct ClipSnap { var offset: Double; var duration: Double; var color: ColorParams; var fix2020: Bool; var autoSpace: String; var luts: [LoadedLUT]; var off = false; var motion: [Keyframe] = []; var orient: CGAffineTransform = .identity; var zoom: [Keyframe] = []; var anchor: [Double] = [0, 0]; var id = ""; var stab: StabCurve? = nil }
     /// a track's turn flag (y-down, as stored in the file) as a Core Image turn (y-up)
     static func ciOrient(_ t: CGAffineTransform) -> CGAffineTransform {
         CGAffineTransform(a: t.a, b: -t.b, c: -t.c, d: t.d, tx: 0, ty: 0)
@@ -276,6 +276,11 @@ public enum Renderer {
     static func tick(_ s: Double) -> CMTime { CMTime(value: CMTimeValue((s * 6000).rounded()), timescale: 6000) }
     static func span(_ offset: Double, _ duration: Double) -> CMTimeRange {
         let a = tick(offset); return CMTimeRange(start: a, end: tick(offset + duration))
+    }
+    /// the steadying for a clip with Stabilize on, once its file has been measured (until then the clip plays as shot)
+    static func stab(_ c: Clip, _ p: Project, _ base: URL?) -> StabCurve? {
+        guard let a = c.stabilize, a > 0.001, let u = p.resolve(c.asset, base: base), let path = Stabilizer.shared.ready(u.path) else { return nil }
+        return StabCurve(path, amount: min(a, 1), sourceIn: c.sourceIn, speed: c.sp)
     }
     /// what part of the source fills a timeline span: the same length (times the speed), from sourceIn
     static func source(_ sourceIn: Double, _ shown: CMTimeRange, speed: Double) -> CMTimeRange {
@@ -482,13 +487,13 @@ public enum Renderer {
             let anyHLG = fix2020.values.contains(true)
             let auto = (fix2020[c.asset] ?? false) || anyHLG ? "rec2020hlg" : "rec709"
             clips.append(ClipSnap(offset: c.offset, duration: stretched[c.id] ?? c.duration, color: c.color, fix2020: fix2020[c.asset] ?? false, autoSpace: auto,
-                                  luts: try loadLUTs(c.color, project: p, base: base, clip: c.id), off: c.disabled == true, motion: c.motion ?? [], orient: orient[c.asset] ?? .identity, zoom: c.zoom ?? [], anchor: c.zoomAnchor ?? [0, 0], id: c.id))
+                                  luts: try loadLUTs(c.color, project: p, base: base, clip: c.id), off: c.disabled == true, motion: c.motion ?? [], orient: orient[c.asset] ?? .identity, zoom: c.zoom ?? [], anchor: c.zoomAnchor ?? [0, 0], id: c.id, stab: Renderer.stab(c, p, base)))
         }
         for c in ups where c.disabled != true {
             let anyHLG = fix2020.values.contains(true)
             let auto = (fix2020[c.asset] ?? false) || anyHLG ? "rec2020hlg" : "rec709"
             upperSnaps.append((c.lane ?? 1, ClipSnap(offset: c.offset, duration: c.duration, color: c.color, fix2020: fix2020[c.asset] ?? false, autoSpace: auto,
-                                                     luts: try loadLUTs(c.color, project: p, base: base, clip: c.id), orient: orient[c.asset] ?? .identity), c.id))
+                                                     luts: try loadLUTs(c.color, project: p, base: base, clip: c.id), orient: orient[c.asset] ?? .identity, stab: Renderer.stab(c, p, base)), c.id))
         }
         let store = ColorStore(clips, ids: p.clips.map { $0.id })
         let upperStore = ColorStore(upperSnaps.map { $0.snap }, ids: upperSnaps.map { $0.id })
@@ -523,6 +528,7 @@ public enum Renderer {
             // the camera picture placed in the project frame (a 4K clip in a 1080p project, a landscape clip in a 9:16 project...)
             var source = source
             if let c = store.all().first(where: { t >= $0.offset && t < $0.offset + $0.duration }), !c.orient.isIdentity { source = Renderer.turn(source, c.orient) }
+            if let c = store.all().first(where: { t >= $0.offset && t < $0.offset + $0.duration }), let st = c.stab { source = st.apply(source, local: t - c.offset) }
             var img = source.extent.size == frameRect.size && source.extent.origin == .zero ? source
                 : conform(source).composited(over: CIImage(color: .black).cropped(to: frameRect))
             let overlaySnaps = overlayStore.all().filter { t >= $0.o.offset && t < $0.o.offset + $0.o.duration }   // only layers on screen now
@@ -588,6 +594,7 @@ public enum Renderer {
                 if var u = upper[lane], let us = upperSnaps.first(where: { $0.lane == lane && t >= $0.snap.offset && t < $0.snap.offset + $0.snap.duration }) {
                     let c = upperStore.get(us.id) ?? us.snap
                     if !us.snap.orient.isIdentity { u = Renderer.turn(u, us.snap.orient) }
+                    if let st = us.snap.stab { u = st.apply(u, local: t - us.snap.offset) }
                     if c.fix2020 { u = fixMatrix2020(u) }
                     u = applyColor(u, c.color, auto: c.autoSpace, out: store.outSpace, toneMap: store.toneMap, wheelScale: store.wheelScale, wheelShape: (store.wheelRange, store.wheelMid), luts: c.luts)
                     u = conform(u)   // a different-size video placed in the frame (Fit / Fill)
@@ -892,7 +899,8 @@ public enum Renderer {
         guard to > from else { throw RenderError.message("nothing to export (the range is empty)") }
         reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 6000), end: CMTime(seconds: to, preferredTimescale: 6000))
         let vTracks = b.composition.tracks(withMediaType: .video)
-        let aTracks = b.composition.tracks(withMediaType: .audio)
+        // only sound tracks that hold some sound: an empty one (every clip silent, e.g. B-roll or a screen recording) makes the reader fail
+        let aTracks = b.composition.tracks(withMediaType: .audio).filter { $0.segments.contains { !$0.isEmpty } }
         var vOut: AVAssetReaderVideoCompositionOutput?
         if !audioOnly {
             let v = AVAssetReaderVideoCompositionOutput(videoTracks: vTracks, videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])

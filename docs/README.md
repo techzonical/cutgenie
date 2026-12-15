@@ -67,6 +67,7 @@ You don't need to know anything about video editing to start. Every page does on
 5. [Keyframes: make things change over time](06-picture/05-keyframes.mdx)
 6. [Adjustment layers](06-picture/06-adjustment-layer.mdx)
 7. [Copy effects to other clips](06-picture/07-copy-effects.mdx)
+8. [Steady shaky footage](06-picture/08-stabilize.mdx)
 
 ### 7. Colour
 1. [Colour basics](07-colour/01-basics.mdx)

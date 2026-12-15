@@ -13,6 +13,7 @@ public struct Project: Codable, Equatable {
     public var audioChain: AudioChain?
     public var overlays: [Overlay]?
     public var markers: [Marker]?
+    public var media: [String]?              // files and folders brought into the media library while this project was open (its own media list)
     public var audioClips: [AudioClip]?      // extra audio tracks A2, A3, ... (music, sound effects)
     public var audioLanes: Int?              // how many extra audio tracks are shown (even when empty)
     public var gfxLanes: Int?                // how many graphics tracks are shown (even when empty)
@@ -38,6 +39,7 @@ public struct Settings: Codable, Equatable {
     public var wheelMid: Double?       // height of the midtones wheel's bell; nil = 0.8 (fitted)
     public var fit: String?            // clips whose size differs from the frame: "fit" (whole picture, bars; default), "fill" (crop to fill), "none" (actual size)
     public var hdrToSdr: String?       // how HDR (HLG/PQ) highlights are brought into an SDR output: "soft" (roll-off, default) or "clip"
+    public var chosen: Bool?           // size / frame rate picked on purpose (new project with them): don't offer to match the first clip
     public init() {}
 }
 
@@ -65,6 +67,7 @@ public struct Clip: Codable, Equatable {
     public var color = ColorParams()
     public var lane: Int?             // only for clips on V2+ (in Project.upperClips)
     public var motion: [Keyframe]?    // V1: position keyframes (Final Cut units, t from the clip's start) - the camera slides aside for a side panel
+    public var stabilize: Double?     // virtual stabilisation strength 0…1 (nil or 0 = off); the file is measured once
     public var zoom: [Keyframe]?      // V1: scale keyframes (v = [1.08] = 8 % bigger, t from the clip's start, easing per keyframe)
     public var zoomAnchor: [Double]?  // V1: point that stays still while zooming (Final Cut units from the centre, y up); nil = centre
     public var xf: ClipXf?            // V2+ only: position / scale / rotation / opacity / crop (picture-in-picture)

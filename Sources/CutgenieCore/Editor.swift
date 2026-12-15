@@ -337,7 +337,27 @@ public final class Editor: ObservableObject {
     }
 
     private var opening = false
+    /// an editor Claude uses for a project that isn't the one in the window (no window, never remembered as the last project)
+    public var background = false
+    /// called before the window's editor opens a project, so a background editor holding it can save and let go first
+    public static var willOpen: ((String) async -> Void)?
+    /// remember files / folders brought into the library for this project, so its media list shows them
+    public func noteMedia(_ paths: [String]) {
+        guard projectURL != nil else { return }
+        var m = project.media ?? []
+        for p in paths where !m.contains(p) { m.append(p) }
+        if m != (project.media ?? []) { project.media = m }
+    }
+    /// this project's own media: files its clips use, plus files and folders brought in while it was open
+    public var projectMedia: (files: Set<String>, folders: [String]) {
+        var f = Set(project.assets.compactMap { project.resolve($0.id, base: base)?.standardizedFileURL.path })
+        var d: [String] = []
+        for p in project.media ?? [] { var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: p, isDirectory: &isDir), isDir.boolValue { d.append(p) } else { f.insert(p) } }
+        return (f, d)
+    }
     public func open(_ path: String) async throws {
+        if !background, let h = Self.willOpen { await h(URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path) }
         // one open at a time: a second click while a project is still loading waits for it instead of mixing the two
         var waited = 0
         while opening && waited < 600 { try? await Task.sleep(nanoseconds: 50_000_000); waited += 1 }
@@ -372,7 +392,7 @@ public final class Editor: ObservableObject {
         }
         startAutosave()
         Log.write("opened \(url.path) (\(project.clips.count) clips)")
-        if ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.set(url.path, forKey: "lastProject") }
+        if !background, ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.set(url.path, forKey: "lastProject") }
         try await rebuild(keepTime: false)
     }
     /// no project open: the editor goes back to empty and the next launch shows the project browser
@@ -385,7 +405,7 @@ public final class Editor: ObservableObject {
         undoStack = []; redoStack = []; recoveryOffer = nil
         selection = []; selectedClip = nil; selectedOverlay = nil; selectedMarker = nil; liveBase = nil; liveOv = nil; liveUp = nil; liveV1 = nil
         playhead = 0
-        if ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.removeObject(forKey: "lastProject") }
+        if !background, ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.removeObject(forKey: "lastProject") }
     }
     /// put back the unsaved work found on open (one undo step, so it can be taken back)
     public func restoreRecovery() async {
@@ -1428,7 +1448,7 @@ public final class Editor: ObservableObject {
                 let a = r(c.offset), b = r(c.offset + c.duration)
                 guard b - a >= 1 / fps - 0.0001 else { continue }
                 // keep within the file: a clip can't be lengthened past its media's end
-                if let m = mediaDuration[c.asset], c.sourceIn + (b - a) * c.sp > m + 0.0001 { list[i].offset = a; list[i].duration = r(c.offset + c.duration - half); }
+                if let m = mediaDuration[c.asset], c.sourceIn + (b - a) * c.sp > m + 0.0001 { list[i].offset = a; list[i].duration = r(c.offset + c.duration - half) - a }
                 else { list[i].offset = a; list[i].duration = b - a }
                 if list[i].duration <= 0 { list[i] = c } else { changed.insert(c.id) }
             }
@@ -2101,7 +2121,7 @@ public final class Editor: ObservableObject {
             guard sIn + dur <= mediaDur + frame else { throw RenderError.message("media is only \(mediaDur) s long") }
             let hasSound = (try? await AVURLAsset(url: url).loadTracks(withMediaType: .audio).isEmpty == false) ?? false
             let inputLUT: LUTSlot? = nil  // no automatic LUT: the user picks LUTs per clip in the Color tab
-            if project.clips.isEmpty && (project.upperClips ?? []).isEmpty, let f = await MediaFormat.read(url),
+            if project.clips.isEmpty && (project.upperClips ?? []).isEmpty, project.settings.chosen != true, !flag(c, "remote"), let f = await MediaFormat.read(url),
                f.width != project.settings.width || f.height != project.settings.height || abs(f.fps - project.settings.fps) > 0.01 {
                 var g = f; g.path = url.path; offerMatch = g
             }
@@ -2621,6 +2641,7 @@ public final class Editor: ObservableObject {
             var np = Project()
             np.name = Self.projectName(path)          // the title bar shows the file's name, not "Untitled"
             if let w = num(c, "width") { np.settings.width = Int(w) }; if let h = num(c, "height") { np.settings.height = Int(h) }; if let f = num(c, "fps") { np.settings.fps = f }
+            if num(c, "width") != nil || num(c, "height") != nil || num(c, "fps") != nil { np.settings.chosen = true }
             try np.save(to: URL(fileURLWithPath: path))
             try await open(path)
             return ["path": path]
@@ -2787,6 +2808,7 @@ public final class Editor: ObservableObject {
             // path=<folder or file>[,<more>] : adds to the media library (testing / automation)
             let ps = try need(str(c, "path"), "path").split(separator: ",").map { (String($0) as NSString).expandingTildeInPath }
             await MediaLibrary.shared.add(paths: ps, watch: !flag(c, "no_watch"))
+            noteMedia(ps.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
             return ["items": MediaLibrary.shared.items.count]
         case "lib_list":
             let lib = MediaLibrary.shared
@@ -2949,6 +2971,27 @@ public final class Editor: ObservableObject {
                 self.shiftConnected(&p, clip: cl.id, by: d)
             }
             return ["delta": d]
+        case "stabilize":
+            // clip=<id> amount=0…1 (0 = off; about 0.5 smooths handheld shake, 1 is the smoothest). The file is
+            // measured once (a few seconds per minute of footage); the steadied picture shows as soon as that is done.
+            let id = try need(str(c, "clip"), "clip"); try refuseIfLocked([id])
+            let amount = min(max(num(c, "amount") ?? 0.5, 0), 1)
+            let all = project.clips + (project.upperClips ?? [])
+            guard let clip = all.first(where: { $0.id == id }), let u = project.resolve(clip.asset, base: base) else { throw RenderError.message("no video clip \(id)") }
+            var measured = Stabilizer.shared.ready(u.path) != nil
+            if amount > 0, !measured {
+                lastMessage = "Analysing \(u.lastPathComponent) for stabilization…"
+                measured = await Stabilizer.shared.analyse(u.path) != nil
+                guard measured else { throw RenderError.message("couldn't measure the movement in \(u.lastPathComponent)") }
+                lastMessage = ""
+            }
+            try await mutate { p in
+                if let i = p.clips.firstIndex(where: { $0.id == id }) { p.clips[i].stabilize = amount > 0 ? amount : nil }
+                if let i = p.upperClips?.firstIndex(where: { $0.id == id }) { p.upperClips![i].stabilize = amount > 0 ? amount : nil }
+            }
+            var sc = clip; sc.stabilize = amount
+            let zoom = amount > 0 ? Renderer.stab(sc, project, base)?.zoom ?? 1 : 1
+            return ["clip": id, "amount": amount, "zoom": (zoom * 1000).rounded() / 1000]
         case "set_zoom":
             // clip=<V1 clip> keys="t:scale[:ease],..." (t = seconds from the clip's start, scale 1.2 = 20 % closer, ease = linear|in|out|s)
             // [anchor=x,y: the point that stays still, Final Cut units from the centre, y up]. keys="" removes the zoom.
@@ -3750,7 +3793,10 @@ public final class Editor: ObservableObject {
             playhead = t
             await player.seek(to: CMTime(seconds: t, preferredTimescale: 6000), toleranceBefore: .zero, toleranceAfter: .zero)
             selectedMarker = project.markers?.first { abs($0.time - t) < 0.001 }?.id
-            return ["time": t]
+            // bring the marker into view: if it is off screen (or right at an edge), scroll so it sits a third of the way in
+            let x = t * pxPerSec, edge = min(60, viewportW * 0.1)
+            if viewportW > 0 && (x < scrollX + edge || x > scrollX + viewportW - edge) { scrollX = x - viewportW / 3; clampScroll() }
+            return ["time": t, "inView": x >= scrollX && x <= scrollX + viewportW]
         case "select":
             selectedClip = str(c, "clip"); if let ids = str(c, "ids") { selection = Set(ids.split(separator: ",").map(String.init)) }
             return [:]
