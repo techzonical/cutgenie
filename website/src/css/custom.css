@@ -42,7 +42,8 @@
   --ifm-link-color: var(--cg-amber);
   --docusaurus-highlighted-code-line-bg: rgba(245, 169, 58, 0.12);
 }
-body { background: var(--cg-bg); }
+/* the whole page, not just the first screen: html showed Docusaurus's lighter grey below the body */
+html, html[data-theme='dark'], body { background: var(--cg-bg); }
 
 /* Navbar */
 .navbar { border-bottom: 1px solid var(--cg-line); box-shadow: none; }
