@@ -99,7 +99,8 @@ struct CutgenieApp: App {
         }
         do {
             let ed = editor
-            let s = try ControlServer(port: port) { cmd in await ed.handle(cmd) }
+            Workspace.shared.attach(ed)
+            let s = try ControlServer(port: port) { cmd in await Workspace.shared.route(cmd) }
             s.start { msg in DispatchQueue.main.async { ed.lastMessage = "Control server \(msg) :\(port)" } }
             holder.server = s
             ed.pointerImage = { path in

@@ -322,6 +322,7 @@ struct ProjectSettingsView: View {
 
 struct ProjectTabBar: View {
     @ObservedObject var editor: Editor
+    @ObservedObject private var ws = Workspace.shared
     @State private var tick = 0
     var body: some View {
         let _ = tick
@@ -337,6 +338,10 @@ struct ProjectTabBar: View {
                         HStack(spacing: 0) {
                             Button { ProjectTabs.switchTo(editor, p); tick += 1 } label: {
                                 HStack(spacing: 4) {
+                                    if ws.claude.contains(p) {
+                                        Image(systemName: "sparkle").font(.system(size: 9)).foregroundStyle(Brand.accent)
+                                            .help(ws.background[p] != nil ? "Claude is working on this project. Click to open it here; you'll both see the same edits." : "Claude worked on this project")
+                                    }
                                     Text(ProjectFile.name(p)).font(.system(size: 11, weight: on ? .semibold : .regular)).lineLimit(1)
                                     if on && editor.hasUnsavedChanges { Circle().fill(Color.secondary).frame(width: 5, height: 5).help("Unsaved changes") }
                                     if let s = ProjectFile.settings(p) { Text(FormatShape.of(s.width, s.height) == "custom" ? "\(s.width)×\(s.height)" : FormatShape.of(s.width, s.height)).font(.system(size: 9)).foregroundStyle(.secondary) }

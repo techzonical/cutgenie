@@ -337,7 +337,12 @@ public final class Editor: ObservableObject {
     }
 
     private var opening = false
+    /// an editor Claude uses for a project that isn't the one in the window (no window, never remembered as the last project)
+    public var background = false
+    /// called before the window's editor opens a project, so a background editor holding it can save and let go first
+    public static var willOpen: ((String) async -> Void)?
     public func open(_ path: String) async throws {
+        if !background, let h = Self.willOpen { await h(URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path) }
         // one open at a time: a second click while a project is still loading waits for it instead of mixing the two
         var waited = 0
         while opening && waited < 600 { try? await Task.sleep(nanoseconds: 50_000_000); waited += 1 }
@@ -372,7 +377,7 @@ public final class Editor: ObservableObject {
         }
         startAutosave()
         Log.write("opened \(url.path) (\(project.clips.count) clips)")
-        if ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.set(url.path, forKey: "lastProject") }
+        if !background, ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.set(url.path, forKey: "lastProject") }
         try await rebuild(keepTime: false)
     }
     /// no project open: the editor goes back to empty and the next launch shows the project browser
@@ -385,7 +390,7 @@ public final class Editor: ObservableObject {
         undoStack = []; redoStack = []; recoveryOffer = nil
         selection = []; selectedClip = nil; selectedOverlay = nil; selectedMarker = nil; liveBase = nil; liveOv = nil; liveUp = nil; liveV1 = nil
         playhead = 0
-        if ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.removeObject(forKey: "lastProject") }
+        if !background, ProcessInfo.processInfo.environment["CUTGENIE_PORT"].map({ $0 == "7878" }) ?? true { UserDefaults.standard.removeObject(forKey: "lastProject") }
     }
     /// put back the unsaved work found on open (one undo step, so it can be taken back)
     public func restoreRecovery() async {
@@ -2101,7 +2106,7 @@ public final class Editor: ObservableObject {
             guard sIn + dur <= mediaDur + frame else { throw RenderError.message("media is only \(mediaDur) s long") }
             let hasSound = (try? await AVURLAsset(url: url).loadTracks(withMediaType: .audio).isEmpty == false) ?? false
             let inputLUT: LUTSlot? = nil  // no automatic LUT: the user picks LUTs per clip in the Color tab
-            if project.clips.isEmpty && (project.upperClips ?? []).isEmpty, project.settings.chosen != true, let f = await MediaFormat.read(url),
+            if project.clips.isEmpty && (project.upperClips ?? []).isEmpty, project.settings.chosen != true, !flag(c, "remote"), let f = await MediaFormat.read(url),
                f.width != project.settings.width || f.height != project.settings.height || abs(f.fps - project.settings.fps) > 0.01 {
                 var g = f; g.path = url.path; offerMatch = g
             }

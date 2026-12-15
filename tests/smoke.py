@@ -345,6 +345,15 @@ try:
     pj = ctl("get_project").get("project", {}); ds = [round(c["duration"], 2) for c in pj.get("clips", [])]
     check("framerate", nr.get("ok") is True and len(ds) == 3 and all(5.9 < d < 6.1 for d in ds) and abs(pj["settings"]["fps"] - 23.976) < 1e-3,
           f"lengths {ds}, project fps {pj.get('settings', {}).get('fps')}")
+    # Claude and the person at the same time: a project named with project= is edited in the background, the window keeps its own
+    pa, pb = os.path.join(WORK, "window.cutgenie.json"), os.path.join(WORK, "claude.cutgenie.json")
+    ctl("new_project", f"path={pa}"); ctl("add_clip", f"path={a}")
+    nb = ctl("new_project", f"path={pb}", f"project={pb}"); ctl("add_clip", f"path={b}", f"project={pb}"); ctl("add_clip", f"path={a}", f"project={pb}")
+    win = ctl("status").get("path", ""); on_disk = len(json.load(open(pb)).get("clips", []))
+    ctl("open", f"path={pb}"); here = ctl("status", f"project={pb}"); ctl("add_clip", f"path={b}", f"project={pb}")
+    shown = len(ctl("get_project").get("project", {}).get("clips", []))
+    check("parallel", nb.get("ok") is True and os.path.samefile(win, pa) and on_disk == 2 and here.get("clips") == 2 and shown == 3,
+          f"window kept {os.path.basename(win)}; Claude's project saved with {on_disk} clips; after the window opened it, {shown} clips there")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)
