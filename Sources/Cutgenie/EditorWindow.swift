@@ -120,6 +120,7 @@ struct ContentView: View {
             TimecodeLabel(live: editor.live, frame: frame, total: editor.project.totalDuration).fixedSize().padding(.leading, 6).layoutPriority(1)
             Spacer()
             icon("backward.end.fill", "Start (Home)", .home) { seek(0) }
+            icon("chevron.left.2", "Previous marker (⌥←)") { run(["cmd": "previous_marker"]) }.disabled((editor.project.markers ?? []).isEmpty)
             icon("arrow.left.to.line", "Previous edit (↑)", .upArrow) { jump(forward: false) }
             icon("backward.frame.fill", "Back 1 frame (←)", .leftArrow) { seek(time - frame) }
             icon("minus", "Play slower") { stepSpeed(-1) }.disabled(editor.playSpeed <= Self.speeds.first!)
@@ -127,6 +128,7 @@ struct ContentView: View {
             icon("plus", "Play faster") { stepSpeed(1) }.disabled(editor.playSpeed >= Self.speeds.last!)
             icon("forward.frame.fill", "Forward 1 frame (→)", .rightArrow) { seek(time + frame) }
             icon("arrow.right.to.line", "Next edit (↓)", .downArrow) { jump(forward: true) }
+            icon("chevron.right.2", "Next marker (⌥→)") { run(["cmd": "next_marker"]) }.disabled((editor.project.markers ?? []).isEmpty)
             icon("forward.end.fill", "End (End)", .end) { seek(editor.project.totalDuration) }
             Menu {
                 ForEach(Self.speeds, id: \.self) { sp in
@@ -2153,6 +2155,8 @@ enum KeyHandler {
             case (124, []): v.seek(t + fr)
             case (123, [.shift]): v.seek(t - 10 * fr)
             case (124, [.shift]): v.seek(t + 10 * fr)
+            case (123, [.option]): run(["cmd": "previous_marker"])
+            case (124, [.option]): run(["cmd": "next_marker"])
             case (126, []): v.jump(forward: false)
             case (125, []): v.jump(forward: true)
             case (115, _): v.seek(0)

@@ -1,5 +1,26 @@
 # Changelog
 
+## 26.3.0 (16 December 2026)
+
+- New: virtual stabilisation. Effects ▸ Quick ▸ Steady (0-100 %) on V1 and V2+ clips; control command
+  `stabilize clip= amount=0…1`. Each file's camera path (shift and roll) is measured once by phase correlation on four
+  areas of the frame (sub-pixel), cached in ~/Library/Application Support/Cutgenie/stabilize/, smoothed (Gaussian, up to
+  1.5 s each side) and applied with just enough zoom to hide the edges (at most 20 %). Phone clips stored lying down are
+  turned to match.
+- New: Claude and the person work at the same time. A command with `project=<path>` goes to that project's own editor;
+  if the window shows another project it runs in the background and saves after every change. Claude's projects show
+  as ✦ tabs. The connector and `cutgeniectl` (env `CUTGENIE_PROJECT`) keep to Claude's own project. Commands from the
+  control port never show the match-format question.
+- New: each project keeps its own media list (`Project.media`); the Media panel switches between This project and All
+  media.
+- New: « » buttons under the viewer and ⌥← / ⌥→ jump to the previous / next marker, and the timeline scrolls to keep
+  it in view (`next_marker` returns `inView`).
+- Fixed: a clip of a file at another frame rate added again stored its end time as its length.
+- Fixed: `new_project` with a chosen fps was changed by the first clip's frame rate.
+- Fixed: export failed ("read failed") when no clip had a sound track.
+- Tests: the smoke tests keep their own media library (they used to add hlg.mov to the person's library); new checks
+  framerate, parallel, projectmedia, stabilize, stabturned and silentexport (30 checks).
+
 ## 26.2.0 (10 December 2026)
 
 - Fixed: the level meter showed nothing when the sound was a separate recording on A1 (camera sound removed). Every

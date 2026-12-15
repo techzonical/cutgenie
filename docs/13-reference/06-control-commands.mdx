@@ -33,17 +33,21 @@ The notes below come straight from the source (`Sources/CutgenieCore/Editor.swif
 | `add_shape` | kind=rect/circle/line/solid/gradient [at= playhead] [dur= 5] [lane=]: a new shape layer, centred in the frame |
 | `add_text` | [text=] [at= default playhead] [dur= 5] [lane=] [font=] [size=]: a new text layer, centred in the frame |
 | `add_title` | name= [at= playhead]: puts a saved title on the timeline at the playhead, on free tracks |
-| `add_track` | kind=audio/graphics : show one more empty track |
+| `add_track` | kind=audio/graphics : show one more empty track. above=V2 (or A2): put the new track there; the others move up |
 | `analyze_audio` | integrated loudness (LUFS, ITU-R BS.1770) and sample peak of the processed sound; optional from= to= seconds |
-| `apply_audio_preset` | name= [tracks=A1,A2] (default: the track shown in the Audio panel) |
+| `apply_audio_preset` | name= [tracks=A1,A2] (default: the track shown in the Audio panel) [mode=add]: stack it on the track's own effects instead of replacing them (built-in presets are made for this) |
+| `apply_clip_preset` | name= [ids= default: selection] : gives those clips (V2+) the saved look |
 | `apply_look` | name= [ids=]: gives the selected clips that look |
 | `audio_edit` | id= [offset=] [duration=] [trim_start=] [gain_db=] [lane=] |
 | `audio_track` | track=A1/A2...: which track the Audio panel edits |
 | `blade_all` | cuts every clip and graphic (all lanes) that spans at= (default playhead), selected or not (Final Cut ⇧ blade) |
 | `blade_selected` | cuts every selected clip and graphic that spans at= (default playhead); with nothing selected, the clip under the playhead |
 | `cancel_export` | stops a running export (the half-written file is removed) |
+| `clear_audio_effects` | [tracks=] : every effect off on the track (EQ flat, no gate, compressor or limiter, output 0 dB) |
 | `clip_key` | clip= prop=position/scale/rotation/opacity/crop/shadow/mask at= (seconds from the clip's start) value=a,b,... [ease=linear/in/out/s] [remove=true]. Units as in the inspector: position and mask in px, scale 1 = 100 %, opacity 0..1, crop 0..1 of the frame. The first keyframe turns the property into an animated one. |
 | `clip_mask` | clip= kind=rect/circle/none [x= y= centre, px from the frame centre, y up] [w= h= size px, 0 = whole frame] [radius= corners px] [feather= soft edge px] [at= seconds from the clip's start: sets a keyframe there, so the mask can grow / shrink; ease=linear/in/out/s] Works on V1 and on clips above. The mask is drawn on the full frame before scale / position, and the drop shadow follows it. |
+| `clip_presets` |  |
+| `close_gaps` | closes every gap shorter than one frame between two video clips on the same track (too small to see, but it plays as a blank flash): the clip before runs on to meet the next one, or else the next one starts earlier |
 | `close_project` | closes the open project (unsaved changes stay in Recovery); Cutgenie then shows no project, and the next launch starts at the project browser instead of reopening it. Save first if you want the changes in the file. |
 | `commit_audio` |  |
 | `commit_live` |  |
@@ -52,10 +56,12 @@ The notes below come straight from the source (`Sources/CutgenieCore/Editor.swif
 | `cut` |  |
 | `delete` | removes the clip and leaves a gap |
 | `delete_audio_preset` |  |
+| `delete_clip_preset` |  |
 | `delete_look` |  |
 | `delete_marker` |  |
 | `delete_selected` | deletes every selected clip and graphic; ripple=true (or magnetic on) closes gaps left by clips |
 | `delete_title` |  |
+| `delete_track` | track=V3 / A3 : removes an EMPTY track; the tracks above it move down one |
 | `detach_audio` | ONE idea for every video track (V1 included): a clip's sound is either linked to it or not (⌘L toggles, ⌃⇧S too). Unlink: the sound becomes its own clip in place and moves on its own. Link: selected sound follows the selected picture. |
 | `drag_edit` | clip=&lt;id&gt; mode=trim_start/trim_end/move delta=&lt;seconds&gt; [magnet_range=&lt;seconds&gt;] Same code path as dragging with the mouse. |
 | `duplicate_project` | path=&lt;new file&gt; [vertical=true] : a copy of this project (vertical: 9:16 with every clip filling the frame) |
@@ -77,6 +83,7 @@ The notes below come straight from the source (`Sources/CutgenieCore/Editor.swif
 | `move_clip_key` | id= from= to= : every keyframe of the clip at time `from` (transform and zoom) moves to `to` (seconds in the clip) |
 | `move_items` | ids= (default: selection) delta=&lt;seconds&gt; : moves all of them by the same amount, each on its own track |
 | `move_marker` |  |
+| `move_track` | track=V3 to=V2 (video V2 and up) or track=A3 to=A2 (audio A2 and up): the track and everything on it (clips, graphics, sound, height, hide / lock, track effects) takes that place; the tracks between shift over |
 | `new_project` | path= [width=] [height=] [fps=] : an empty project saved there and opened |
 | `next_marker` |  |
 | `nudge` | frames= : move the selected clip or graphic by whole frames (Final Cut , and .) |
@@ -105,10 +112,10 @@ The notes below come straight from the source (`Sources/CutgenieCore/Editor.swif
 | `restore_version` | file= : an earlier saved version replaces the timeline (one undo step; nothing is saved until you save) |
 | `resync_audio` | id=&lt;audio clip&gt; : moves an unlinked / linked sound back in line with its video clip |
 | `ripple_delete` | clip=&lt;id&gt;: remove it and pull everything after it (clips and lower thirds) left to close the gap. or from=&lt;t&gt; to=&lt;t&gt;: remove that time range across clips, then close the gap. |
-| `close_gaps` | closes every gap shorter than one frame between two video clips on the same track (too small to see, but it plays as a blank flash). Also File ▸ Close tiny gaps; such gaps show as a red mark on the timeline. |
 | `roll` | at=&lt;edit point time&gt; delta= : moves the cut between two touching clips; total length stays the same (Trim tool on an edit point) |
 | `save` |  |
 | `save_audio_preset` | name= [track=]: saves a track's effects for every project (Audio panel &gt; Presets) |
+| `save_clip_preset` | clip=&lt;id on V2+&gt; name=&lt;preset name&gt; : keeps the clip's whole look under that name (replaces one of the same name) |
 | `save_look` | name= [clip=]: saves the grade for every project (Color panel &gt; Looks) |
 | `save_title` | name= [ids= default the selection]: saves those text / shape layers (with their look and animation) as a reusable title |
 | `seek` |  |
@@ -139,6 +146,7 @@ The notes below come straight from the source (`Sources/CutgenieCore/Editor.swif
 | `slip` | clip= delta= : shows a different part of the media, same position and length (Trim tool in the middle of a clip) |
 | `slow_motion` | clip= : a high-frame-rate clip plays every recorded frame (60 fps in a 23.98 project = 40 % smooth slow motion) |
 | `split` |  |
+| `stabilize` | clip=&lt;id&gt; amount=0…1 (0 = off; about 0.5 smooths handheld shake, 1 is the smoothest). The file is measured once (a few seconds per minute of footage); the steadied picture shows as soon as that is done. |
 | `status` |  |
 | `sync_clips` | ids= (default: selection) [ref=&lt;id&gt;] : lines the clips up with the reference by their SOUND (multi-camera, separate mic). Reference = ref=, else the selected V1 clip, else the lowest video track, else the first audio clip. Only V2+ video clips and audio-track clips move (V1 is the storyline); a clip's linked sound / picture moves with it. |
 | `sync_lock` | track=V5/A2 on=true/false : sync lock (on = the track follows V1 ripple edits) |

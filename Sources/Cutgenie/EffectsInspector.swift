@@ -679,6 +679,7 @@ struct PipControls: View {
             var n = sh.count >= 4 ? sh : [0, 0, 0, 135]
             n[0] = v / 100; if n[1] == 0 && n[2] == 0 { n[1] = 20; n[2] = 10 }
             xf("shadow", n) })
+        let steady = Binding<Double>(get: { StabDraft.value ?? (c.stabilize ?? 0) * 100 }, set: { StabDraft.value = $0; editor.objectWillChange.send() })
         let see = Binding<Double>(get: { (1 - (x.value("opacity", at: local).first ?? 1)) * 100 }, set: { xf("opacity", [1 - $0 / 100]) })
         let px = Double(editor.project.settings.height) / 100
         let margin = 2.0     // % of the frame height between a placed clip and the frame edge (about 22 px at 1080p)
@@ -693,6 +694,13 @@ struct PipControls: View {
                         help: "Rounds the clip's corners (a rounded-rectangle mask the size of the frame)", neutral: 0, commit: done)
             QuickSlider(title: "Shadow", value: shadow, range: 0...100, text: { String(format: "%.0f%%", $0) }, help: "Drop shadow strength. Angle and softness: Advanced ▸ Drop shadow", neutral: 0, commit: done)
             QuickSlider(title: "See-through", value: see, range: 0...100, text: { String(format: "%.0f%%", $0) }, neutral: 0, commit: done)
+            QuickSlider(title: "Steady", value: steady, range: 0...100, text: { $0 < 0.5 ? "off" : String(format: "%.0f%%", $0) },
+                        help: "Smooths out camera shake (virtual stabilization). The clip is measured once, then zoomed in a little to hide the moving edges. 50% suits handheld B-roll.",
+                        neutral: 0, commit: {
+                            let v = (StabDraft.value ?? (c.stabilize ?? 0) * 100) / 100; StabDraft.value = nil
+                            let ed = editor, cid = id
+                            Task { _ = await ed.handle(["cmd": "stabilize", "clip": cid, "amount": v]) }
+                        })
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     QuickHeading("Place it")
@@ -883,3 +891,6 @@ struct BezierEditor: View {
 @MainActor var PW: Double { Double(EditorRef.current?.project.settings.width ?? 1920) }
 @MainActor var PH: Double { Double(EditorRef.current?.project.settings.height ?? 1080) }
 @MainActor enum EditorRef { static weak var current: Editor? }
+
+/// the Steady slider's value while it is being dragged (the clip is only re-steadied when you let go)
+@MainActor enum StabDraft { static var value: Double? }

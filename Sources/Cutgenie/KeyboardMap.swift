@@ -56,7 +56,7 @@ struct KeyboardMap: View {
         .init(key: "i", mods: "", label: "Mark in", kind: .tools), .init(key: "o", mods: "", label: "Mark out", kind: .tools),
 
         .init(key: "m", mods: "", label: "Marker", kind: .marks), .init(key: "m", mods: "⌥", label: "Named marker", kind: .marks),
-        .init(key: "'", mods: "⌃", label: "Next marker", kind: .marks), .init(key: ";", mods: "⌃", label: "Prev marker", kind: .marks),
+        .init(key: "right", mods: "⌥", label: "Next marker", kind: .marks), .init(key: "left", mods: "⌥", label: "Prev marker", kind: .marks),
 
         .init(key: "=", mods: "⌘", label: "Zoom in", kind: .view), .init(key: "-", mods: "⌘", label: "Zoom out", kind: .view),
         .init(key: "z", mods: "⇧", label: "Fit timeline", kind: .view), .init(key: "1", mods: "⌘", label: "Media panel", kind: .view), .init(key: "t", mods: "⇧⌘", label: "Big timeline", kind: .view), .init(key: "f", mods: "⇧⌘", label: "Full screen", kind: .view), .init(key: "t", mods: "⌃", label: "Add text", kind: .view), .init(key: "f", mods: "⌥⇧⌘", label: "Big viewer", kind: .view),

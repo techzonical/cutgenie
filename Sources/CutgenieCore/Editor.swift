@@ -2971,6 +2971,27 @@ public final class Editor: ObservableObject {
                 self.shiftConnected(&p, clip: cl.id, by: d)
             }
             return ["delta": d]
+        case "stabilize":
+            // clip=<id> amount=0…1 (0 = off; about 0.5 smooths handheld shake, 1 is the smoothest). The file is
+            // measured once (a few seconds per minute of footage); the steadied picture shows as soon as that is done.
+            let id = try need(str(c, "clip"), "clip"); try refuseIfLocked([id])
+            let amount = min(max(num(c, "amount") ?? 0.5, 0), 1)
+            let all = project.clips + (project.upperClips ?? [])
+            guard let clip = all.first(where: { $0.id == id }), let u = project.resolve(clip.asset, base: base) else { throw RenderError.message("no video clip \(id)") }
+            var measured = Stabilizer.shared.ready(u.path) != nil
+            if amount > 0, !measured {
+                lastMessage = "Analysing \(u.lastPathComponent) for stabilization…"
+                measured = await Stabilizer.shared.analyse(u.path) != nil
+                guard measured else { throw RenderError.message("couldn't measure the movement in \(u.lastPathComponent)") }
+                lastMessage = ""
+            }
+            try await mutate { p in
+                if let i = p.clips.firstIndex(where: { $0.id == id }) { p.clips[i].stabilize = amount > 0 ? amount : nil }
+                if let i = p.upperClips?.firstIndex(where: { $0.id == id }) { p.upperClips![i].stabilize = amount > 0 ? amount : nil }
+            }
+            var sc = clip; sc.stabilize = amount
+            let zoom = amount > 0 ? Renderer.stab(sc, project, base)?.zoom ?? 1 : 1
+            return ["clip": id, "amount": amount, "zoom": (zoom * 1000).rounded() / 1000]
         case "set_zoom":
             // clip=<V1 clip> keys="t:scale[:ease],..." (t = seconds from the clip's start, scale 1.2 = 20 % closer, ease = linear|in|out|s)
             // [anchor=x,y: the point that stays still, Final Cut units from the centre, y up]. keys="" removes the zoom.
@@ -3772,7 +3793,10 @@ public final class Editor: ObservableObject {
             playhead = t
             await player.seek(to: CMTime(seconds: t, preferredTimescale: 6000), toleranceBefore: .zero, toleranceAfter: .zero)
             selectedMarker = project.markers?.first { abs($0.time - t) < 0.001 }?.id
-            return ["time": t]
+            // bring the marker into view: if it is off screen (or right at an edge), scroll so it sits a third of the way in
+            let x = t * pxPerSec, edge = min(60, viewportW * 0.1)
+            if viewportW > 0 && (x < scrollX + edge || x > scrollX + viewportW - edge) { scrollX = x - viewportW / 3; clampScroll() }
+            return ["time": t, "inView": x >= scrollX && x <= scrollX + viewportW]
         case "select":
             selectedClip = str(c, "clip"); if let ids = str(c, "ids") { selection = Set(ids.split(separator: ",").map(String.init)) }
             return [:]

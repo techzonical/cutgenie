@@ -18,6 +18,39 @@ From 26.1.3 on, Cutgenie versions read **year.feature.fix**: 26 is 2026, the mid
 that adds features, and the last with each bug-fix release. Earlier releases have been renamed to match: 0.1.0 is now
 26.1.0, 0.1.1 is 26.1.1 and 0.1.2 is 26.1.2 (their downloads are unchanged).
 
+## 26.3.0 · 16 December 2026
+
+[Download 26.3.0](https://github.com/techzonical/cutgenie/releases/tag/v26.3.0)
+
+**Steady: stabilize shaky footage**
+
+- Select a handheld clip and drag **Effects ▸ Quick ▸ Steady**. About 50 % suits handheld B-roll; 100 % gives the
+  smoothest result. Cutgenie measures the shake once per file (a second or two), then steadies the clip and zooms in
+  just enough to hide the moving edges.
+- It removes sideways, up-and-down and rolling shake, keeps your intended moves (slow pans), and works on phone clips
+  filmed upright. Claude can do it too ("steady the B-roll at 50 %").
+
+**You and Claude, side by side**
+
+- Claude can now make and edit its own project while you keep working in yours. Claude's projects show as tabs with a
+  ✦ sparkle; click one to look at it or take over. Claude's edits never stop to ask you questions.
+
+**Each project has its own media**
+
+- The Media panel shows **This project** (the files you brought into this project) or **All media** (everything).
+  A new project starts empty instead of showing the last project's files.
+
+**Jump from marker to marker**
+
+- New **«** and **»** buttons under the viewer, and the keys **⌥←** and **⌥→**. The timeline scrolls so the marker
+  stays in view.
+
+**Fixes**
+
+- A file at another frame rate used a second time (for example a 30 fps outro in a 23.976 fps project) no longer
+  becomes far too long, and a new project keeps the frame rate you chose.
+- A project whose clips have no sound (silent B-roll, screen recordings) now exports.
+
 ## 26.2.0 · 10 December 2026
 
 [Download 26.2.0](https://github.com/techzonical/cutgenie/releases/tag/v26.2.0)
