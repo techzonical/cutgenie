@@ -1428,7 +1428,7 @@ public final class Editor: ObservableObject {
                 let a = r(c.offset), b = r(c.offset + c.duration)
                 guard b - a >= 1 / fps - 0.0001 else { continue }
                 // keep within the file: a clip can't be lengthened past its media's end
-                if let m = mediaDuration[c.asset], c.sourceIn + (b - a) * c.sp > m + 0.0001 { list[i].offset = a; list[i].duration = r(c.offset + c.duration - half); }
+                if let m = mediaDuration[c.asset], c.sourceIn + (b - a) * c.sp > m + 0.0001 { list[i].offset = a; list[i].duration = r(c.offset + c.duration - half) - a }
                 else { list[i].offset = a; list[i].duration = b - a }
                 if list[i].duration <= 0 { list[i] = c } else { changed.insert(c.id) }
             }
@@ -2101,7 +2101,7 @@ public final class Editor: ObservableObject {
             guard sIn + dur <= mediaDur + frame else { throw RenderError.message("media is only \(mediaDur) s long") }
             let hasSound = (try? await AVURLAsset(url: url).loadTracks(withMediaType: .audio).isEmpty == false) ?? false
             let inputLUT: LUTSlot? = nil  // no automatic LUT: the user picks LUTs per clip in the Color tab
-            if project.clips.isEmpty && (project.upperClips ?? []).isEmpty, let f = await MediaFormat.read(url),
+            if project.clips.isEmpty && (project.upperClips ?? []).isEmpty, project.settings.chosen != true, let f = await MediaFormat.read(url),
                f.width != project.settings.width || f.height != project.settings.height || abs(f.fps - project.settings.fps) > 0.01 {
                 var g = f; g.path = url.path; offerMatch = g
             }
@@ -2621,6 +2621,7 @@ public final class Editor: ObservableObject {
             var np = Project()
             np.name = Self.projectName(path)          // the title bar shows the file's name, not "Untitled"
             if let w = num(c, "width") { np.settings.width = Int(w) }; if let h = num(c, "height") { np.settings.height = Int(h) }; if let f = num(c, "fps") { np.settings.fps = f }
+            if num(c, "width") != nil || num(c, "height") != nil || num(c, "fps") != nil { np.settings.chosen = true }
             try np.save(to: URL(fileURLWithPath: path))
             try await open(path)
             return ["path": path]

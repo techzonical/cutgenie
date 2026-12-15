@@ -339,6 +339,12 @@ try:
     check("soundfx", 4.5 < b2 - b1 < 7.5 and pk2 <= -0.5, f"bass {b1:.1f} -> {b2:.1f} dB ({b2 - b1:+.1f}), peak after {pk2:.1f} dB")
     ctl("open", f"path={tp}"); sa = ctl("select_items", "all=true")
     check("selectall", sa.get("selected") == 4, f"{sa.get('selected')} of 4 items (V1, V2 and V3 clips, music)")
+    # a 30 fps file used twice in a 23.976 project: the second copy keeps its own length (it once became start + length)
+    fr = os.path.join(WORK, "rate.cutgenie.json")
+    nr = ctl("new_project", f"path={fr}", "fps=23.976"); ctl("add_clip", f"path={a}"); ctl("add_clip", f"path={b}"); ctl("add_clip", f"path={a}")
+    pj = ctl("get_project").get("project", {}); ds = [round(c["duration"], 2) for c in pj.get("clips", [])]
+    check("framerate", nr.get("ok") is True and len(ds) == 3 and all(5.9 < d < 6.1 for d in ds) and abs(pj["settings"]["fps"] - 23.976) < 1e-3,
+          f"lengths {ds}, project fps {pj.get('settings', {}).get('fps')}")
 finally:
     for p in port_pids():
         os.kill(p, signal.SIGTERM)

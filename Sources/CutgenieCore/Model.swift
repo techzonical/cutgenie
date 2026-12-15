@@ -38,6 +38,7 @@ public struct Settings: Codable, Equatable {
     public var wheelMid: Double?       // height of the midtones wheel's bell; nil = 0.8 (fitted)
     public var fit: String?            // clips whose size differs from the frame: "fit" (whole picture, bars; default), "fill" (crop to fill), "none" (actual size)
     public var hdrToSdr: String?       // how HDR (HLG/PQ) highlights are brought into an SDR output: "soft" (roll-off, default) or "clip"
+    public var chosen: Bool?           // size / frame rate picked on purpose (new project with them): don't offer to match the first clip
     public init() {}
 }
 
