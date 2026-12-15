@@ -10,7 +10,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 
 const PORT = Number(process.env.CUTGENIE_PORT || 7878);
-const VERSION = "0.1.0";
+const VERSION = "26.3.0";
 
 // ---------- talking to Cutgenie ----------
 // The project this conversation works on. Every command names it, so Cutgenie edits this project even when the
@@ -72,6 +72,35 @@ async function saveFirst() {
 }
 const exists = (p) => { try { return fs.existsSync(p.replace(/^~(?=\/|$)/, os.homedir())); } catch { return false; } };
 
+// ---------- skills ----------
+// The same 11 skills Claude Code uses (skills/<name>/SKILL.md in the repo; skills/<name>.md inside Cutgenie.mcpb).
+function loadSkills() {
+  const out = {};
+  for (const dir of [path.join(__dirname, "..", "skills"), path.join(__dirname, "..", "..", "skills")]) {
+    let names = []; try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const n of names) {
+      const file = n.endsWith(".md") ? path.join(dir, n) : path.join(dir, n, "SKILL.md");
+      let text; try { text = fs.readFileSync(file, "utf8"); } catch { continue; }
+      const m = text.match(/^---\n([\s\S]*?)\n---\n?/);
+      const name = (m && (m[1].match(/^name:\s*(.+)$/m) || [])[1] || n.replace(/\.md$/, "")).trim();
+      const desc = (m && (m[1].match(/^description:\s*(.+)$/m) || [])[1] || "").trim();
+      if (!out[name]) out[name] = { desc, body: m ? text.slice(m[0].length) : text };
+    }
+    if (Object.keys(out).length) break;
+  }
+  return out;
+}
+const SKILLS = loadSkills();
+const SKILL_NOTE = `How to follow this skill here (the Claude app, with the Cutgenie extension):
+- You have no shell. Wherever the skill says \`cg <command> key=value …\` (or the curl helper), call cutgenie_command with command "<command>" and args {key: value, …}.
+- Use the matching tools instead: cg status → cutgenie_status, cg get_project → cutgenie_get_project, cg save → cutgenie_save, cg undo → cutgenie_undo, cg render_frame → cutgenie_render_frame (it shows you the picture), cg export → cutgenie_export, ffmpeg silencedetect → cutgenie_find_silences, Whisper → cutgenie_transcribe.
+- Skip steps about finding or building cutgeniectl, defining the helper or exporting CUTGENIE_PROJECT: the extension already talks to Cutgenie and keeps to this conversation's project.
+- Never attach, upload or copy the person's media into your own workspace; every tool reads the files on their Mac.
+
+`;
+const SKILL_INDEX = Object.keys(SKILLS).length ? `Skills: before an editing job, call cutgenie_skill with the matching skill name and follow its steps (they are the same step-by-step instructions Claude Code uses).
+${Object.entries(SKILLS).map(([n, v]) => `- ${n}: ${v.desc}`).join("\n")}` : "";
+
 // ---------- tools ----------
 const RULES = `Safety rules for editing in Cutgenie (always follow them):
 1. Never touch original media: never move, rename, re-encode, overwrite or delete the person's video, sound or image files. Edits live only in the project.
@@ -94,6 +123,8 @@ Common commands for cutgenie_command (args as an object):
 The full list is in the Cutgenie docs (Reference ▸ Control commands).`;
 
 const TOOLS = [
+  { name: "cutgenie_skill", description: "Read one of the 11 Cutgenie skills: step-by-step instructions for an editing job (rough cut and pauses, trim, titles, zoom and motion, colour, sound, blur, export, review, projects, setup). Call it before starting that job and follow it. Without a name it lists the skills.",
+    inputSchema: { type: "object", properties: { name: { type: "string", description: "Skill name, e.g. cutgenie-rough-cut." } } } },
   { name: "cutgenie_status", description: "Check that Cutgenie is open and which project is loaded (name, file, clip count, length, can undo/redo). Call this first.",
     inputSchema: { type: "object", properties: {} } },
   { name: "cutgenie_get_project", description: "Read the open project: clips on the main track (id, file, start on the timeline, length, source in-point), clips on upper tracks, graphics, sound clips and markers. Set full=true for the complete project JSON.",
@@ -264,6 +295,12 @@ async function transcribe(a) {
 
 async function call(name, a = {}) {
   switch (name) {
+    case "cutgenie_skill": {
+      const n = String(a.name || "").trim().replace(/^\//, "");
+      const k = SKILLS[n] ? n : SKILLS["cutgenie-" + n] ? "cutgenie-" + n : null;
+      if (!k) return reply({ ok: true, skills: Object.fromEntries(Object.entries(SKILLS).map(([x, v]) => [x, v.desc])), note: n ? `No skill called "${n}".` : undefined });
+      return { content: [{ type: "text", text: SKILL_NOTE + SKILLS[k].body }] };
+    }
     case "cutgenie_status": return reply(await cutgenie("status"));
     case "cutgenie_get_project": {
       const r = await cutgenie("get_project");
@@ -342,11 +379,17 @@ async function handle(m) {
   try {
     if (method === "initialize")
       return send({ jsonrpc: "2.0", id, result: { protocolVersion: (params && params.protocolVersion) || "2025-06-18",
-        capabilities: { tools: {} }, serverInfo: { name: "cutgenie", version: VERSION }, instructions: RULES + "\n\n" + GUIDE } });
+        capabilities: { tools: {}, prompts: {} }, serverInfo: { name: "cutgenie", version: VERSION }, instructions: RULES + "\n\n" + SKILL_INDEX + "\n\n" + GUIDE } });
     if (method === "ping") return send({ jsonrpc: "2.0", id, result: {} });
     if (method === "tools/list") return send({ jsonrpc: "2.0", id, result: { tools: TOOLS } });
     if (method === "tools/call") return send({ jsonrpc: "2.0", id, result: await call(params.name, params.arguments || {}) });
-    if (method === "prompts/list") return send({ jsonrpc: "2.0", id, result: { prompts: [] } });
+    // the skills also show in the Claude app's menu of prompts
+    if (method === "prompts/list") return send({ jsonrpc: "2.0", id, result: { prompts: Object.entries(SKILLS).map(([name, v]) => ({ name, description: v.desc })) } });
+    if (method === "prompts/get") {
+      const v = SKILLS[params && params.name];
+      if (!v) return send({ jsonrpc: "2.0", id, error: { code: -32602, message: "No skill " + (params && params.name) } });
+      return send({ jsonrpc: "2.0", id, result: { description: v.desc, messages: [{ role: "user", content: { type: "text", text: SKILL_NOTE + v.body } }] } });
+    }
     if (method === "resources/list") return send({ jsonrpc: "2.0", id, result: { resources: [] } });
     send({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found: " + method } });
   } catch (e) { send({ jsonrpc: "2.0", id, error: { code: -32603, message: String(e && e.message || e) } }); }

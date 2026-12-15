@@ -11,6 +11,9 @@
   if the window shows another project it runs in the background and saves after every change. Claude's projects show
   as ✦ tabs. The connector and `cutgeniectl` (env `CUTGENIE_PROJECT`) keep to Claude's own project. Commands from the
   control port never show the match-format question.
+- New: the Claude desktop extension carries the 11 skills (skills/<name>.md inside Cutgenie.mcpb). A new tool
+  `cutgenie_skill {name}` returns a skill with a note on using the extension's tools in place of `cg`/curl; the server
+  instructions list the skills, and they are offered as prompts (`prompts/list`, `prompts/get`). Connector tests: 34.
 - New: each project keeps its own media list (`Project.media`); the Media panel switches between This project and All
   media.
 - New: « » buttons under the viewer and ⌥← / ⌥→ jump to the previous / next marker, and the timeline scrolls to keep
